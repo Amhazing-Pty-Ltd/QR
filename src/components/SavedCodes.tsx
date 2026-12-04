@@ -22,6 +22,8 @@ interface Props {
   onOpenProfile: () => void;
   onShare: (id: string, patch: { name?: string; showName?: boolean }) => Promise<SavedCode>;
   onUnshare: (id: string) => Promise<SavedCode>;
+  /** Your own centre logo from this device, or null for the bulb. */
+  logoSrc: string | null;
 }
 
 /** Every word of the query must appear in the label or the address, any case, any order. */
@@ -37,15 +39,15 @@ export function filterCodes<T extends { label: string; url: string }>(codes: T[]
 /** The public address of a shared code: /@handle/name. */
 export const shareLink = (handle: string, name: string) => `${window.location.origin}/@${handle}/${name}`;
 
-function Thumb({ url, style }: { url: string; style: QrStyle }) {
+function Thumb({ url, style, logoSrc }: { url: string; style: QrStyle; logoSrc: string | null }) {
   try {
-    return <QrPreview matrix={makeMatrix(url, style)} style={style} label="" className="qr-thumb" />;
+    return <QrPreview matrix={makeMatrix(url, style)} style={style} label="" className="qr-thumb" logoSrc={logoSrc} />;
   } catch {
     return <IconQrcode size={64} aria-hidden />;
   }
 }
 
-export function SavedCodes({ codes, defaultId, style, onShow, onDefault, onEdit, onDelete, displayName, handle, onOpenProfile, onShare, onUnshare }: Props) {
+export function SavedCodes({ codes, defaultId, style, onShow, onDefault, onEdit, onDelete, displayName, handle, onOpenProfile, onShare, onUnshare, logoSrc }: Props) {
   const [editing, setEditing] = useState<SavedCode | null>(null);
   const [deleting, setDeleting] = useState<SavedCode | null>(null);
   const [sharingId, setSharingId] = useState<string | null>(null);
@@ -115,7 +117,7 @@ export function SavedCodes({ codes, defaultId, style, onShow, onDefault, onEdit,
             const isDefault = c.id === defaultId;
             return (
               <Group key={c.id} wrap="nowrap" gap="sm" align="flex-start">
-                <Thumb url={c.url} style={style} />
+                <Thumb url={c.url} style={style} logoSrc={logoSrc} />
                 <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
                   <Group gap={6}>
                     <Text fw={700}>{c.label}</Text>

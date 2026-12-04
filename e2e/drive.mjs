@@ -88,6 +88,53 @@ const input = (page) => page.getByRole("textbox", { name: "Web address", exact: 
   const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download PNG" }).click()]);
   check(dl.suggestedFilename() === "qr-example-com.png", "PNG download has a safe file name", dl.suggestedFilename());
 
+  // Your own logo: stays on this device, replaces the bulb, still scans.
+  {
+    const jpeg = await page.evaluate(() => {
+      const c = document.createElement("canvas");
+      c.width = 600;
+      c.height = 300;
+      const g = c.getContext("2d");
+      g.fillStyle = "#d22";
+      g.fillRect(0, 0, 600, 300);
+      g.fillStyle = "#13c";
+      g.beginPath();
+      g.arc(300, 150, 120, 0, Math.PI * 2);
+      g.fill();
+      return c.toDataURL("image/jpeg", 0.9).split(",")[1];
+    });
+    const sent = [];
+    const watch = (r) => r.method() !== "GET" && sent.push(`${r.method()} ${r.url()}`);
+    page.on("request", watch);
+    const fileInput = page.locator('input[type="file"]').first();
+    await fileInput.setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not an image") });
+    await page.getByText("Use a PNG, JPEG or WebP image.").waitFor();
+    check(true, "a file that isn't an image is refused");
+    await fileInput.setInputFiles({ name: "my-logo.jpg", mimeType: "image/jpeg", buffer: Buffer.from(jpeg, "base64") });
+    await page.getByText("Your logo is in the centre. It stays on this device.").waitFor();
+    await page.waitForTimeout(300);
+    const href = await page.locator("svg.qr-frame image").getAttribute("href");
+    check(/^data:image\/png;base64,/.test(href ?? "") && (await page.getByRole("switch", { name: /Your logo in the centre/ }).isChecked()), "your logo replaces the bulb in the preview");
+    check((await scanPreview(page)) === "https://example.com/hello", "with your own logo, the code still scans");
+    const stored = await page.evaluate(() => localStorage.getItem("qr.logo.v1") ?? "");
+    const dims = Buffer.from(stored.split(",")[1] ?? "", "base64");
+    check(dims.length > 24 && dims.readUInt32BE(16) === 256 && dims.readUInt32BE(20) === 256, "the logo is kept on the device as a 256 px PNG (re-encoded, so no EXIF)");
+    await page.screenshot({ path: `${SHOTS}/03b-own-logo.png` });
+    const [own] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "SVG", exact: true }).click()]);
+    const svgText = (await import("node:fs")).readFileSync(await own.path(), "utf8");
+    check(svgText.includes("data:image/png;base64,") && !svgText.includes("image/svg+xml;base64"), "the SVG download carries your logo, not the bulb");
+    await page.reload();
+    await page.getByRole("button", { name: "Style and size" }).click();
+    await page.getByRole("switch", { name: /Your logo in the centre/ }).waitFor();
+    check(true, "your logo is still there after a reload");
+    page.off("request", watch);
+    check(sent.length === 0, "the logo never left the browser (no uploads while choosing or using it)", sent.join("; "));
+    await page.getByRole("button", { name: "Use the bulb" }).click();
+    await page.getByRole("switch", { name: /bulb in the centre/ }).waitFor();
+    check((await page.evaluate(() => localStorage.getItem("qr.logo.v1"))) === null, "Use the bulb removes your logo from the device");
+    if ((await input(page).inputValue()) === "") await input(page).fill("example.com/hello");
+  }
+
   // Dangerous schemes never become a code.
   await input(page).fill("javascript:alert(document.cookie)");
   await page.getByText("Only http and https addresses").waitFor();

@@ -31,6 +31,9 @@ All notable changes to QR. Format: [Keep a Changelog](https://keepachangelog.com
   the file's codes and settings, skipping duplicates, ignoring ids, shares
   and the handle, within the 200-code limit. Suite block T19.
 - Quick filter on Your codes, by label or address.
+- Your own centre logo (PNG, JPEG or WebP) in place of the bulb. It is
+  redrawn at 256 px on the device, which drops EXIF data, kept in the
+  browser's storage and never uploaded. Shared pages keep the bulb.
 - PNG size is part of the saved default style.
 
 ### Changed
