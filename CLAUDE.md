@@ -64,7 +64,7 @@ cp .dev.vars.example .dev.vars          # once (the session hook does this)
 npm run db:local                        # migrations to local D1
 npm run build && npm run serve          # Worker + SPA on http://localhost:8787
 npm run lint && npm test                # tsc -b; vitest + voice gate
-npm run test:security                   # 69 checks, needs the server running
+npm run test:security                   # 70 checks, needs the server running
 node tests/security/run.mjs https://qr-dev.amhazing.com   # same suite, deployed (DB checks skip)
 npm run e2e                             # Playwright drive; screenshots in e2e/shots/
 ```
@@ -121,6 +121,12 @@ plain, no exclamation marks.
 - **Locally, Workers Rate Limiting keys on a client-set `cf-connecting-ip`.**
   The suite uses a random address per run for that reason. On the edge the
   header is Cloudflare's and can't be spoofed.
+- **On the edge the rate limits are a brake, not a quota.** Counters are per
+  Cloudflare location and sync late: 300 writes to one account in a minute
+  first hit a 429 at write 171, then 185, at one of two locations. T16
+  asserts the exact 61st write locally and only that the limit engages
+  remotely. A per-address limit can't be tested from a cloud session at all
+  (its egress rotates addresses), so that check runs locally only.
 - Workers static-asset `_headers` apply under `wrangler dev`, and still apply
   when the Worker returns `env.ASSETS.fetch()`, so T1 can test the CSP
   locally and on dev.

@@ -40,7 +40,7 @@ other people's data:
   release gate.
 - [Threat model](docs/security/threat-model.md): assets, attackers, trust
   boundaries and seventeen threats, each with a test.
-- `tests/security/run.mjs`: 69 automated attacks on a running copy, run on
+- `tests/security/run.mjs`: 70 automated attacks on a running copy, run on
   every push.
 
 Found a problem? See [SECURITY.md](SECURITY.md).

@@ -105,6 +105,7 @@ broken on purpose, the suite was run, and the failure was recorded:
 | Dropped `AND user_id = ?` from the single-code lookup | T8 failed three checks (another user's code could be read and changed) |
 | Removed the Origin check middleware | T5 failed (cross-site writes, sign-out and deletion got through) |
 | Demo account clean-up compared a number with Better Auth's ISO date text | T15 caught it: no old demo account was ever deleted. This was a real bug, found by the test, now fixed |
+| Removed the per-account limit on profile writes | T16 failed (no 429 in 300 writes) |
 | Removed the `noindex` header the Worker adds to dev pages | T17 failed. The first version of T17 only read robots.txt and passed on the live dev site while crawlers were in fact allowed (see below) |
 
 The last row is the lesson in miniature. Cloudflare's managed robots.txt
@@ -122,7 +123,7 @@ minute: make the change, `npm run test:security`, put it back.
 | Layer | What it catches | When | Status |
 |---|---|---|---|
 | Unit tests (`npm test`, 44 tests) | Validation rules, QR output scans back, production config, banned code patterns | Every push (CI) | Running |
-| Security suite (`npm run test:security`, 69 checks) | T1 to T17 against a running Worker | Every push (CI), against the dev site after each deploy, and the anonymous checks against production | Running |
+| Security suite (`npm run test:security`, 70 checks) | T1 to T17 against a running Worker | Every push (CI), against the dev site after each deploy, and the anonymous checks against production | Running |
 | Browser drive (`npm run e2e`) | A hostile label never runs, no CSP violations, the offline cache holds no personal data, and codes on screen scan | Before landing UI work | Running |
 | CodeQL (`security-extended`) | Data flow from input to dangerous sinks | Every push to `dev` and `main`, weekly | Running |
 | Dependency audit | Known advisories in shipped packages | Weekly, and on every lockfile change | Running |
@@ -139,7 +140,7 @@ minute: make the change, `npm run test:security`, put it back.
 |---|---|---|
 | Saved addresses are readable by anyone with database access (us, Cloudflare as processor) | Encrypting them on the device would mean users lose their codes when they lose their key | If users start saving sensitive share links, add device-held keys as an opt-in |
 | `style-src 'unsafe-inline'` in the CSP | The component library sets inline styles. Script is still locked to our own files, and no user text is ever rendered as HTML | A CSS-only theme or nonce support |
-| Rate limits are counted per Cloudflare location | That's how Workers Rate Limiting works. A spread-out flood gets more than ten tries a minute, but there are no passwords to guess | Abuse showing up in logs |
+| Rate limits on the edge are loose | Workers Rate Limiting counts per Cloudflare location and syncs late. Measured against the dev site: 300 writes to one account in a minute were refused from write 171 the first time, at only one of the two locations the requests landed on, and from write 185 the second. A flood from many addresses also gets the sign-in limit from each. That makes the limits a brake on floods, not a quota, and there are no passwords to guess | Abuse showing up in logs, or a quota that must hold exactly (that would need a counter in D1 or a Durable Object) |
 | GitHub Actions are pinned to version tags, not commit hashes | The action repositories can't be checked from the session that built this | Pin to SHAs on the next pass through CI |
 | No alerting on suspicious patterns | Worker logs are on, but nothing pages anyone | Once there are real users, add a log query to the dashboard's monitors |
 | Account security of Harry's Google, GitHub and Cloudflare logins | Whoever holds them can ship any code | Hardware security keys on all three (recommended now) |
