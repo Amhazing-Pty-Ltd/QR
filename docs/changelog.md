@@ -25,9 +25,8 @@ All notable changes to QR. Format: [Keep a Changelog](https://keepachangelog.com
 First ff done 20261204 (main at 1d8883c, production live). Done: migrations
 0001 and 0002 on `qr-amhazing`, `BETTER_AUTH_SECRET` (shipped with the first
 deploy through `--secrets-file`, stored as `secret_text`), deploy, build stamp
-and headers checked, suite production mode 18 passed. Still open:
+and headers checked, suite production mode 18 passed. Google secrets added
+by Harry the same day; Google accepts production's sign-in request. Still
+open:
 
-1. `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` on the `qr-amhazing` Worker
-   (dashboard, type Secret). Until then production has no sign-in and
-   `/api/auth-config` reports `"google":false`. Dev has them.
-2. Add qr.amhazing.com to dash.amhazing.com's `shared/monitors.ts`.
+1. Add qr.amhazing.com to dash.amhazing.com's `shared/monitors.ts`.
