@@ -22,17 +22,12 @@ All notable changes to QR. Format: [Keep a Changelog](https://keepachangelog.com
 
 ### Deploy steps
 
-Production, at the first ff (dev was done on 20261204):
+First ff done 20261204 (main at 1d8883c, production live). Done: migrations
+0001 and 0002 on `qr-amhazing`, `BETTER_AUTH_SECRET` (shipped with the first
+deploy through `--secrets-file`, stored as `secret_text`), deploy, build stamp
+and headers checked, suite production mode 18 passed. Still open:
 
-1. `npx wrangler d1 migrations list qr-amhazing --remote --env production`,
-   then `npx wrangler d1 migrations apply qr-amhazing --remote --env production`
-   (0001, 0002).
-2. `BETTER_AUTH_SECRET` for production: generate with
-   `openssl rand -base64 48`, check it's non-empty, then
-   `npx wrangler secret put BETTER_AUTH_SECRET --env production`.
-3. `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` with
-   `npx wrangler secret put ... --env production` (and without `--env` for dev).
-4. `npm run build && npx wrangler deploy --env production` from `main`.
-5. Check the footer build stamp, then run
-   `node tests/security/run.mjs https://qr.amhazing.com`.
-6. Add qr.amhazing.com to dash.amhazing.com's `shared/monitors.ts`.
+1. `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` on the `qr-amhazing` Worker
+   (dashboard, type Secret). Until then production has no sign-in and
+   `/api/auth-config` reports `"google":false`. Dev has them.
+2. Add qr.amhazing.com to dash.amhazing.com's `shared/monitors.ts`.
