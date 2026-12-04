@@ -4,7 +4,8 @@ service-account-*.json
 *.pem
 .env
 *.env
-.dev.vars
+.dev.vars*
+!.dev.vars.example
 
 node_modules/
 dist/

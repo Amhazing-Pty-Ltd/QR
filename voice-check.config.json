@@ -1,0 +1,4 @@
+{
+  "profile": "web",
+  "targets": ["README.md", "SECURITY.md", "docs/security/*.md", "src/pages/Privacy.tsx"]
+}

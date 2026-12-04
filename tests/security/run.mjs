@@ -6,6 +6,8 @@
 //     node tests/security/run.mjs
 //   Against the deployed dev site (skips the checks that need direct DB access):
 //     node tests/security/run.mjs https://qr-dev.amhazing.com
+//   Against production (demo sign-in is off there, so anonymous checks only):
+//     node tests/security/run.mjs https://qr.amhazing.com
 //
 // Exits non-zero on any FAIL. Every request is an ordinary HTTPS request to
 // our own app, at a handful per second: this is a test, not a load or scan.
@@ -158,6 +160,28 @@ const noLeak = (text) => !/D1_ERROR|SQLITE|at [\w.]+ \(|node_modules|stack/i.tes
   const forged = new Agent("forged");
   forged.cookies.set("better-auth.session_token", "forged.token");
   check((await forged.req("GET", "/api/me")).status === 401, "T3", "a forged session cookie is refused");
+}
+
+// ------------------------------------------------------------ production (demo sign-in off)
+// With no throwaway accounts, only an anonymous visitor's checks can run. They
+// stay read-only: nothing here writes a row to the production database. The
+// signed-in checks run against dev, which serves the same code.
+if ((await new Agent("cfg").req("GET", "/api/auth-config")).data?.demo !== true) {
+  const anon = new Agent("anon");
+  const demo = await anon.req("POST", "/api/demo-login", { json: {} });
+  check(demo.status === 404, "T15", "demo sign-in does not exist on this host", `${demo.status}`);
+  // The session gate sits in front of the catch-all, so an anonymous caller
+  // gets the same 401 for a made-up path as for a real one.
+  const unknown = await anon.req("GET", "/api/admin");
+  const real = await anon.req("GET", "/api/codes");
+  check(unknown.status === 401 && unknown.text === real.text && noLeak(unknown.text), "T6", "an anonymous caller can't tell made-up API paths from real ones", `${unknown.status} ${unknown.text}`);
+  const page = await fetch(`${BASE}/`);
+  check(!page.headers.get("x-robots-tag"), "T17", "production pages are indexable (no noindex header)");
+  const robots = await (await fetch(`${BASE}/robots.txt`)).text();
+  check(/Disallow: \/api\//.test(robots) && !/Disallow: \/\s*$/m.test(robots), "T17", "robots.txt keeps crawlers out of /api only");
+  for (const id of ["T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T16"]) skip(id, "signed-in checks", "need demo sign-in; run against dev");
+  console.log(`\n${passes} passed, ${failures} failed`);
+  process.exit(failures ? 1 : 0);
 }
 
 // Two real (demo) users for the rest of the suite.
