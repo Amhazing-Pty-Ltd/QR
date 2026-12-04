@@ -105,6 +105,14 @@ broken on purpose, the suite was run, and the failure was recorded:
 | Dropped `AND user_id = ?` from the single-code lookup | T8 failed three checks (another user's code could be read and changed) |
 | Removed the Origin check middleware | T5 failed (cross-site writes, sign-out and deletion got through) |
 | Demo account clean-up compared a number with Better Auth's ISO date text | T15 caught it: no old demo account was ever deleted. This was a real bug, found by the test, now fixed |
+| Removed the `noindex` header the Worker adds to dev pages | T17 failed. The first version of T17 only read robots.txt and passed on the live dev site while crawlers were in fact allowed (see below) |
+
+The last row is the lesson in miniature. Cloudflare's managed robots.txt
+for the amhazing.com zone is placed in front of ours, and its
+`User-agent: * / Allow: /` group wins a tie with our `Disallow: /`. The test
+looked for our line, found it, and passed. Checking the live site, rather
+than trusting the test, showed the gap, and the test now checks the header
+that does the work.
 
 Re-run a mutation after any change to the code it protects. It takes a
 minute: make the change, `npm run test:security`, put it back.
@@ -114,7 +122,7 @@ minute: make the change, `npm run test:security`, put it back.
 | Layer | What it catches | When | Status |
 |---|---|---|---|
 | Unit tests (`npm test`, 44 tests) | Validation rules, QR output scans back, production config, banned code patterns | Every push (CI) | Running |
-| Security suite (`npm run test:security`, 68 checks) | T1 to T17 against a running Worker | Every push (CI), against the dev site after each deploy, and the anonymous checks against production | Running |
+| Security suite (`npm run test:security`, 69 checks) | T1 to T17 against a running Worker | Every push (CI), against the dev site after each deploy, and the anonymous checks against production | Running |
 | Browser drive (`npm run e2e`) | A hostile label never runs, no CSP violations, the offline cache holds no personal data, and codes on screen scan | Before landing UI work | Running |
 | CodeQL (`security-extended`) | Data flow from input to dangerous sinks | Every push to `dev` and `main`, weekly | Running |
 | Dependency audit | Known advisories in shipped packages | Weekly, and on every lockfile change | Running |

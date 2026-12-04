@@ -113,9 +113,15 @@ app.all("/api/*", () => {
 });
 
 export default {
-  fetch(req: Request, env: Env, ctx: ExecutionContext) {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext) {
     const { pathname } = new URL(req.url);
     if (pathname.startsWith("/api/") || pathname === "/robots.txt") return app.fetch(req, env, ctx);
-    return env.ASSETS.fetch(req);
+    const res = await env.ASSETS.fetch(req);
+    // Production never reaches here for assets (see wrangler.jsonc). Off
+    // production, keep every page out of search indexes.
+    if (env.ENVIRONMENT === "production") return res;
+    const out = new Response(res.body, res);
+    out.headers.set("x-robots-tag", "noindex, nofollow");
+    return out;
   },
 } satisfies ExportedHandler<Env>;

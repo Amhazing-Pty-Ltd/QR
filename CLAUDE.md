@@ -64,7 +64,7 @@ cp .dev.vars.example .dev.vars          # once (the session hook does this)
 npm run db:local                        # migrations to local D1
 npm run build && npm run serve          # Worker + SPA on http://localhost:8787
 npm run lint && npm test                # tsc -b; vitest + voice gate
-npm run test:security                   # 68 checks, needs the server running
+npm run test:security                   # 69 checks, needs the server running
 node tests/security/run.mjs https://qr-dev.amhazing.com   # same suite, deployed (DB checks skip)
 npm run e2e                             # Playwright drive; screenshots in e2e/shots/
 ```
@@ -121,5 +121,12 @@ plain, no exclamation marks.
 - **Locally, Workers Rate Limiting keys on a client-set `cf-connecting-ip`.**
   The suite uses a random address per run for that reason. On the edge the
   header is Cloudflare's and can't be spoofed.
-- Workers static-asset `_headers` apply under `wrangler dev`, so T1 can test
-  the CSP locally.
+- Workers static-asset `_headers` apply under `wrangler dev`, and still apply
+  when the Worker returns `env.ASSETS.fetch()`, so T1 can test the CSP
+  locally and on dev.
+- **Cloudflare's managed robots.txt is prepended to ours** on the amhazing.com
+  zone. Its `User-agent: * / Allow: /` group combines with our dev
+  `Disallow: /`, and an Allow wins the tie, so robots.txt alone does not keep
+  dev out of search. Dev runs the Worker in front of every asset
+  (`run_worker_first: true`) to stamp `X-Robots-Tag: noindex`; production
+  keeps assets Worker-free. T17 checks the header, not just robots.txt.

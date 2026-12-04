@@ -378,8 +378,17 @@ if (LOCAL) {
 
 // ------------------------------------------------------------ T17 crawlers
 {
+  // robots.txt alone is not enough here: Cloudflare's managed robots.txt is
+  // prepended on the zone, and its `User-agent: * / Allow: /` wins a tie with
+  // our `Disallow: /`. The noindex header on every page is what keeps dev out.
   const robots = await (await fetch(`${BASE}/robots.txt`)).text();
-  check(/Disallow: \/\s*$/m.test(robots), "T17", "this non-production host tells crawlers to stay out");
+  check(/Disallow: \/\s*$/m.test(robots), "T17", "this non-production host's robots.txt asks crawlers to stay out");
+  const noindex = [];
+  for (const p of ["/", "/privacy", "/index.html", "/manifest.webmanifest", "/api/auth-config"]) {
+    const tag = (await fetch(`${BASE}${p}`)).headers.get("x-robots-tag") ?? "";
+    if (!/noindex/.test(tag)) noindex.push(`${p}: "${tag}"`);
+  }
+  check(noindex.length === 0, "T17", "every page and API response here carries X-Robots-Tag: noindex", noindex.join("; "));
 }
 
 console.log(`\n${passes} passed, ${failures} failed`);
