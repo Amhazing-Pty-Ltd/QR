@@ -115,6 +115,9 @@ broken on purpose, the suite was run, and the failure was recorded:
 | Let reserved handles (admin, amhazing) through | T18 failed |
 | Restore took the file's handle and share-by-default | T19 failed |
 | Restore ignored the 200-code limit | T19 failed (205 codes went in) |
+| MCP server: removed the Origin check | T20 failed: another site's page could drive the tool |
+| MCP tool: skipped URL validation | T20 failed three checks (a `javascript:` code was drawn) |
+| MCP: removed the rate limit | T20 failed (no 429 in 130 calls) |
 | Removed the `noindex` header the Worker adds to dev pages | T17 failed. The first version of T17 only read robots.txt and passed on the live dev site while crawlers were in fact allowed (see below) |
 
 The last row is the lesson in miniature. Cloudflare's managed robots.txt
@@ -139,8 +142,8 @@ minute: make the change, `npm run test:security`, put it back.
 
 | Layer | What it catches | When | Status |
 |---|---|---|---|
-| Unit tests (`npm test`, 53 tests) | Validation rules, QR output scans back, production config, banned code patterns | Every push (CI) | Running |
-| Security suite (`npm run test:security`, 127 checks) | T1 to T19 against a running Worker | Every push (CI), against the dev site after each deploy, and the anonymous checks against production | Running |
+| Unit tests (`npm test`, 57 tests) | Validation rules, QR output scans back, production config, banned code patterns | Every push (CI) | Running |
+| Security suite (`npm run test:security`, 140 checks) | T1 to T20 against a running Worker | Every push (CI), against the dev site after each deploy, and the anonymous checks against production | Running |
 | Browser drive (`npm run e2e`) | A hostile label never runs, no CSP violations, the offline cache holds no personal data, and codes on screen scan | Before landing UI work | Running |
 | CodeQL (`security-extended`) | Data flow from input to dangerous sinks | Every push to `dev` and `main`, weekly | Running |
 | Dependency audit | Known advisories in shipped packages | Weekly, and on every lockfile change | Running |

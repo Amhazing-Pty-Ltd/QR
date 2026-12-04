@@ -3,6 +3,7 @@ import { DEMO_ACCOUNT_TTL_HOURS, DEMO_EMAIL_DOMAIN, HANDLE_PATTERN, SHARE_NAME_P
 import type { AuthConfig } from "../shared/types";
 import { AUTH_HTTP_ALLOWLIST, createAuth, demoEnabled, googleEnabled } from "./auth";
 import { sharedList, sharedView } from "./data";
+import { handleMcp } from "./mcp";
 import type { Env } from "./env";
 import { clientIp, HttpError, newId, rateLimit, type Vars } from "./lib";
 import { codes } from "./routes/codes";
@@ -121,6 +122,17 @@ app.get("/api/share/:handle/:name", async (c) => {
   return c.json(view);
 });
 
+/**
+ * The MCP server for Claude Code and other MCP clients (docs/mcp/). Outside
+ * /api on purpose: it never reads the session cookie, so the signed-in
+ * middleware and the cookie-based Origin rule don't apply. It runs its own
+ * Origin check (DNS rebinding) and shares the public per-address limit.
+ */
+app.all("/mcp", async (c) => {
+  await rateLimit(c.env.RL_PUBLIC, `mcp:${clientIp(c)}`);
+  return handleMcp(c.req.raw, c.env);
+});
+
 // ------------------------------------------------------------ signed in
 
 app.use("/api/*", async (c, next) => {
@@ -141,7 +153,7 @@ app.all("/api/*", () => {
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext) {
     const { pathname } = new URL(req.url);
-    if (pathname.startsWith("/api/") || pathname === "/robots.txt") return app.fetch(req, env, ctx);
+    if (pathname.startsWith("/api/") || pathname === "/robots.txt" || pathname === "/mcp") return app.fetch(req, env, ctx);
     // Shared-code pages (/@handle, /@handle/name) get the app shell straight
     // away. Left to the asset server, "@" is canonicalised to "%40" with a 307,
     // which uglifies the address people were told to type.
