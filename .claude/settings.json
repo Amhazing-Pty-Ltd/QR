@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for d in \"$CLAUDE_PROJECT_DIR\" \"$CLAUDE_PROJECT_DIR\"/*; do if [ -x \"$d/.claude/hooks/session-start.sh\" ] && [ -f \"$d/wrangler.jsonc\" ] && grep -q qr-amhazing \"$d/wrangler.jsonc\"; then exec \"$d/.claude/hooks/session-start.sh\"; fi; done; exit 0"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "name": "qr-amhazing",
+  "private": true,
+  "version": "0.1.0",
+  "description": "QR code generator PWA with Google sign-in, saved codes and a default code. Runs on Cloudflare Workers.",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "dev:web": "vite",
+    "build": "vite build",
+    "lint": "tsc -b",
+    "test": "vitest run && node tools/voice-check.mjs",
+    "db:local": "wrangler d1 migrations apply qr-amhazing-dev --local",
+    "serve": "wrangler dev --port 8787 --local-upstream localhost:8787",
+    "test:security": "node tests/security/run.mjs",
+    "e2e": "node e2e/drive.mjs",
+    "audit:prod": "npm audit --omit=dev --audit-level=high"
+  },
+  "dependencies": {
+    "@fontsource/atkinson-hyperlegible": "5.3.0",
+    "@mantine/core": "9.8.2",
+    "@mantine/hooks": "9.8.2",
+    "@tabler/icons-react": "3.53.0",
+    "better-auth": "1.7.28",
+    "hono": "4.13.23",
+    "qrcode-generator": "2.0.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261125.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "jsqr": "1.4.0",
+    "postcss": "8.5.33",
+    "postcss-preset-mantine": "1.18.0",
+    "postcss-simple-vars": "7.0.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.0",
+    "vite-plugin-pwa": "2.0.0",
+    "vitest": "5.1.2",
+    "workbox-window": "7.4.1",
+    "wrangler": "4.168.0"
+  }
+}

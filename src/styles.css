@@ -1,0 +1,49 @@
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 1000;
+  padding: 8px 12px;
+  background: var(--mantine-color-body);
+}
+.skip-link:focus {
+  left: 8px;
+  top: 8px;
+}
+.qr-frame {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  aspect-ratio: 1;
+  margin-inline: auto;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--mantine-color-default-border);
+}
+.qr-thumb {
+  width: 64px;
+  height: 64px;
+  flex: none;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--mantine-color-default-border);
+}
+.brand-dot {
+  display: inline-block;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #ffe800;
+  color: #000;
+  font-weight: 700;
+  text-align: center;
+  line-height: 28px;
+  font-size: 13px;
+}
+.break-all {
+  overflow-wrap: anywhere;
+}
+/* Dark scheme: filled buttons are near-white, so their text must be black.
+   Mantine sets these vars inline, hence !important. (Mantine 9
+   omits data-variant on the default filled variant, hence :not([data-variant]).) */
+[data-mantine-color-scheme="dark"] .mantine-Button-root:is([data-variant="filled"], :not([data-variant])):not([data-disabled]) {
+  --button-color: #000 !important;
+}
