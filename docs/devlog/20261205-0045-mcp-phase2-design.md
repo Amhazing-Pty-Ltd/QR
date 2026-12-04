@@ -1,0 +1,1 @@
+- 20261205 @0045 — MCP phase 2 drafted as a design only (`docs/mcp/phase-2-design.md`): three account tools (`list_my_codes`, `save_code`, `share_code`), OAuth 2.1 with PKCE, resource indicators and per-tool scopes, a draft T21 threat block, and the decisions Harry owes before any code. Linked from the MCP walkthrough. Nothing built.

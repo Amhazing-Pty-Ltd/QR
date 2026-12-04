@@ -193,6 +193,8 @@ and removing the rate limit each made the suite fail.
 
 ## Phase 2, when we get there
 
+The draft design is in [phase-2-design.md](phase-2-design.md).
+
 Tools on your own account (save a code, list or share codes) need Claude to
 act as you. MCP does that with OAuth: the server publishes its authorisation
 metadata, Claude Code opens a browser for you to sign in with Google and
