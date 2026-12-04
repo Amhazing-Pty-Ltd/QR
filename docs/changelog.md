@@ -31,6 +31,10 @@ All notable changes to QR. Format: [Keep a Changelog](https://keepachangelog.com
   the file's codes and settings, skipping duplicates, ignoring ids, shares
   and the handle, within the 200-code limit. Suite block T19.
 - Quick filter on Your codes, by label or address.
+- MCP server for Claude Code at `/mcp`: one tool, `make_qr_code`, returning a
+  PNG and SVG text. No account, nothing stored, its own Origin check, the
+  app's validation and a per-address limit. Suite block T20. Walkthrough in
+  `docs/mcp/README.md`, proven with a real Claude Code run.
 - Your own centre logo (PNG, JPEG or WebP) in place of the bulb. It is
   redrawn at 256 px on the device, which drops EXIF data, kept in the
   browser's storage and never uploaded. Shared pages keep the bulb.
@@ -57,5 +61,9 @@ open:
    `npx wrangler d1 migrations apply qr-amhazing --remote --env production`.
    Safe under the code now serving: a new table and new columns nothing in
    it reads.
-3. The next production deploy creates the `RL_PUBLIC` limiter (namespace
+3. Production's `run_worker_first` gains `/mcp`, `/@*` and `/%40*` with the
+   deploy (committed in `wrangler.jsonc`). After the ff, run the suite in
+   production mode: the T18 and T20 anonymous checks only pass once the
+   release is live.
+4. The next production deploy creates the `RL_PUBLIC` limiter (namespace
    7313) from `wrangler.jsonc`; nothing to provision by hand.

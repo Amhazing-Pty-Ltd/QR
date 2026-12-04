@@ -27,6 +27,9 @@ open source under the GPL-3.0.
   account and everything in it.
 - Installable PWA: share a page to it from your phone's share sheet and the
   code is ready.
+- An MCP server for Claude Code: `claude mcp add --transport http qr
+  https://qr.amhazing.com/mcp`, then ask for a code. How we built, tested and
+  secured it, step by step: [docs/mcp/](docs/mcp/README.md).
 
 ## Privacy
 
@@ -47,7 +50,7 @@ other people's data:
   release gate.
 - [Threat model](docs/security/threat-model.md): assets, attackers, trust
   boundaries and seventeen threats, each with a test.
-- `tests/security/run.mjs`: 127 automated attacks on a running copy, run on
+- `tests/security/run.mjs`: 140 automated attacks on a running copy, run on
   every push.
 
 Found a problem? See [SECURITY.md](SECURITY.md).

@@ -63,6 +63,10 @@ ff, cut or bump versions unasked. No pull requests.
 - **A restore only adds.** It never takes ids, owners, shares, the handle or
   share-by-default from the file. Anything new in the export format must be
   decided for the restore too.
+- **The MCP server never reads a session** (`worker/mcp.ts`, T20). It is
+  public: Origin refused if foreign, the app's validation, body cap, rate
+  limit, nothing stored. A tool that touches an account is phase 2 and needs
+  OAuth and its own threat block first. Walkthrough: `docs/mcp/README.md`.
 - **The service worker never caches `/api`** (`navigateFallbackDenylist` and
   no runtime caching). The e2e drive checks the cache.
 
@@ -74,7 +78,7 @@ cp .dev.vars.example .dev.vars          # once (the session hook does this)
 npm run db:local                        # migrations to local D1
 npm run build && npm run serve          # Worker + SPA on http://localhost:8787
 npm run lint && npm test                # tsc -b; vitest + voice gate
-npm run test:security                   # 127 checks, needs the server running
+npm run test:security                   # 140 checks, needs the server running
 node tests/security/run.mjs https://qr-dev.amhazing.com   # same suite, deployed (DB checks skip)
 npm run e2e                             # Playwright drive; screenshots in e2e/shots/
 ```
@@ -103,7 +107,7 @@ written from `getAuthTables()` of better-auth 1.7.28 by
 
 ## Hot shared files
 
-`worker/auth.ts`, `worker/index.ts`, `tests/security/run.mjs`, `migrations/`,
+`worker/auth.ts`, `worker/index.ts`, `worker/mcp.ts`, `tests/security/run.mjs`, `migrations/`,
 `package.json`, `docs/changelog.md`. Devlog entries are fragments in
 `docs/devlog/`.
 

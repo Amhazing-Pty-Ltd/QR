@@ -13,6 +13,8 @@
 // our own app, at a handful per second: this is a test, not a load or scan.
 
 import { execFileSync } from "node:child_process";
+import { inflateSync } from "node:zlib";
+import jsQR from "jsqr";
 
 const BASE = (process.argv[2] ?? "http://localhost:8787").replace(/\/$/, "");
 const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)/.test(BASE);
@@ -117,6 +119,58 @@ function rulesForAllCrawlers(text) {
 /** A well-formed handle nobody has (well-formed, so it reaches the database). */
 const randomHandle = (prefix = "t") => `${prefix}-${Buffer.from(crypto.getRandomValues(new Uint8Array(6))).toString("hex")}`;
 
+
+// ------------------------------------------------------------ MCP helpers
+/** One JSON-RPC message to /mcp, sent the way an MCP client sends it: no Origin. */
+const mcp = (agent, message, opts = {}) =>
+  agent.req("POST", "/mcp", { origin: null, json: message, headers: { accept: "application/json, text/event-stream" }, ...opts });
+
+/** Read the 1-bit palette PNG the MCP tool returns and decode the QR in it. */
+function scanPng(b64) {
+  const png = Buffer.from(b64, "base64");
+  let at = 8, width = 0, palette = [];
+  const idat = [];
+  while (at < png.length) {
+    const len = png.readUInt32BE(at);
+    const type = png.toString("latin1", at + 4, at + 8);
+    const data = png.subarray(at + 8, at + 8 + len);
+    if (type === "IHDR") width = data.readUInt32BE(0);
+    else if (type === "PLTE") palette = [...data];
+    else if (type === "IDAT") idat.push(data);
+    at += 12 + len;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = Math.ceil(width / 8) + 1;
+  const rgba = new Uint8ClampedArray(width * width * 4);
+  for (let y = 0; y < width; y++)
+    for (let x = 0; x < width; x++) {
+      const i = (raw[y * stride + 1 + (x >> 3)] >> (7 - (x & 7))) & 1;
+      rgba.set([...palette.slice(i * 3, i * 3 + 3), 255], (y * width + x) * 4);
+    }
+  return { width, text: jsQR(rgba, width, width)?.data ?? null };
+}
+
+/** T20 checks that need no account, so they run against production too. */
+async function mcpAnonymousChecks() {
+  const client = new Agent("mcp-client");
+  const init = await mcp(client, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "suite", version: "1" } } });
+  check(init.status === 200 && init.data?.result?.protocolVersion === "2025-06-18" && init.data.result.capabilities?.tools, "T20", "an MCP client (no Origin, no cookie) can initialise", `${init.status} ${init.text.slice(0, 120)}`);
+  check(init.setCookies.length === 0 && /no-store/.test(init.headers.get("cache-control") ?? ""), "T20", "the MCP endpoint sets no cookies and is never cached");
+  const evil = await mcp(client, { jsonrpc: "2.0", id: 1, method: "tools/list" }, { origin: "https://evil.example" });
+  check(evil.status === 403 && !evil.text.includes("make_qr_code"), "T20", "a web page on another origin can't drive the MCP server (DNS rebinding)", `${evil.status}`);
+  const list = await mcp(client, { jsonrpc: "2.0", id: 2, method: "tools/list" });
+  const tools = list.data?.result?.tools ?? [];
+  check(tools.length === 1 && tools[0].name === "make_qr_code" && tools[0].annotations?.readOnlyHint === true, "T20", "exactly one tool, make_qr_code, marked read-only", tools.map((t) => t.name).join(","));
+  const call = await mcp(client, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "make_qr_code", arguments: { url: "example.com/mcp?x=1", size: 512 } } });
+  const img = call.data?.result?.content?.find((c) => c.type === "image");
+  const scanned = img ? scanPng(img.data) : { width: 0, text: null };
+  check(scanned.text === "https://example.com/mcp?x=1" && scanned.width === 512, "T20", "the tool's PNG scans back to the normalised address, at the size asked", `${scanned.width} ${scanned.text}`);
+  const bad = await mcp(client, { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "make_qr_code", arguments: { url: "javascript:alert(1)" } } });
+  check(bad.data?.result?.isError === true && !bad.data.result.content.some((c) => c.type === "image"), "T20", "a javascript: address is refused as a tool error, no image", bad.text.slice(0, 120));
+  const gets = await Promise.all(["GET", "DELETE"].map((m) => client.req(m, "/mcp", { origin: null })));
+  check(gets.every((r) => r.status === 405), "T20", "only POST is served (no event stream, no sessions)", gets.map((r) => r.status).join(","));
+}
+
 const noLeak = (text) => !/D1_ERROR|SQLITE|at [\w.]+ \(|node_modules|stack/i.test(text);
 
 // ------------------------------------------------------------ T1 headers
@@ -214,6 +268,7 @@ if ((await new Agent("cfg").req("GET", "/api/auth-config")).data?.demo !== true)
   check(fake.status === 404 && fake.data?.error === "Not found." && fake.text === fakeOne.text && /noindex/.test(fake.headers.get("x-robots-tag") ?? ""), "T18", "an unknown handle or shared code is a plain 404, kept out of search", `${fake.status} ${fake.text}`);
   const sharePages = await Promise.all([`/@${randomHandle()}`, `/@${randomHandle()}/menu`].map((p) => fetch(`${BASE}${p}`, { redirect: "manual" })));
   check(sharePages.every((r) => r.status === 200 && /noindex/.test(r.headers.get("x-robots-tag") ?? "")), "T18", "shared-code pages answer 200 at the address as typed (no redirect) and carry noindex in production too");
+  await mcpAnonymousChecks();
   for (const id of ["T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T16", "T19"]) skip(id, "signed-in checks", "need demo sign-in; run against dev");
   console.log(`\n${passes} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);
@@ -645,6 +700,51 @@ if (LOCAL) {
 
   await erin.req("DELETE", "/api/me", { json: { confirm: "DELETE" } });
   await dave.req("DELETE", "/api/me", { json: { confirm: "DELETE" } });
+}
+
+// ------------------------------------------------------------ T20 MCP server
+// A tool anyone can call without an account. The controls: it never reads a
+// session, stores nothing, validates like the app, refuses foreign origins,
+// and is capped and rate-limited.
+{
+  await mcpAnonymousChecks();
+  const client = new Agent("mcp-client-2");
+  const malformed = await Promise.all([
+    client.req("POST", "/mcp", { origin: null, body: "{not json", headers: { "content-type": "application/json" } }),
+    client.req("POST", "/mcp", { origin: null, json: [{ jsonrpc: "2.0", id: 1, method: "ping" }] }),
+    client.req("POST", "/mcp", { origin: null, body: "ping", headers: { "content-type": "text/plain" } }),
+    client.req("POST", "/mcp", { origin: null, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping", pad: "x".repeat(20_000) }), headers: { "content-type": "application/json" } }),
+  ]);
+  check(malformed.map((r) => r.status).join(",") === "400,400,415,413" && malformed.every((r) => noLeak(r.text)), "T20", "bad JSON, batches, wrong content type and oversized bodies are refused plainly", malformed.map((r) => r.status).join(","));
+  const unknown = await mcp(client, { jsonrpc: "2.0", id: 9, method: "resources/read", params: { uri: "file:///etc/passwd" } });
+  const otherTool = await mcp(client, { jsonrpc: "2.0", id: 10, method: "tools/call", params: { name: "list_codes", arguments: {} } });
+  check(unknown.data?.error?.code === -32601 && otherTool.data?.error?.code === -32602, "T20", "no resources or other tools exist to reach", `${unknown.text.slice(0, 80)} ${otherTool.text.slice(0, 80)}`);
+  const sneaky = await Promise.all(
+    [{ url: "data:text/html,<script>alert(1)</script>" }, { url: "https://bank.example@evil.example/" }, { url: "https://x.example", foreground: "url(#x)" }, { url: "https://x.example", size: 100000 }, { url: "https://x.example/" + "a".repeat(3000) }].map((args, i) =>
+      mcp(client, { jsonrpc: "2.0", id: 20 + i, method: "tools/call", params: { name: "make_qr_code", arguments: args } }),
+    ),
+  );
+  check(sneaky.every((r) => r.data?.result?.isError === true && noLeak(r.text)), "T20", "the tool applies the app's validation (schemes, user@host, colours, size, length)", sneaky.map((r) => r.data?.result?.isError).join(","));
+
+  // A signed-in browser's cookie gets the MCP tool nothing: it never reads the session.
+  const before = (await alice.req("GET", "/api/codes")).data.length;
+  const withCookie = await mcp(alice, { jsonrpc: "2.0", id: 30, method: "tools/call", params: { name: "make_qr_code", arguments: { url: "https://example.com/cookie" } } });
+  const after = (await alice.req("GET", "/api/codes")).data.length;
+  check(withCookie.status === 200 && after === before && !withCookie.text.includes(alice.email ?? "@@"), "T20", "a session cookie changes nothing: the tool stores nothing and shows no account data");
+  if (LOCAL) {
+    const tag = sql("SELECT COUNT(*) AS n FROM saved_code WHERE url LIKE '%example.com/mcp%' OR url LIKE '%example.com/cookie%'")[0].n;
+    check(tag === 0, "T20", "database: no MCP call left a row behind");
+  }
+
+  if (LOCAL) {
+    const flood = new Agent("mcp-flood", `203.0.113.${Math.floor(Math.random() * 200) + 20}`);
+    let hit = 0;
+    for (let n = 1; n <= 130 && !hit; n += 10) {
+      const batch = await Promise.all(Array.from({ length: 10 }, () => mcp(flood, { jsonrpc: "2.0", id: 1, method: "ping" })));
+      for (const [i, r] of batch.entries()) if (r.status === 429) hit ||= n + i;
+    }
+    check(hit === 121, "T20", "MCP calls are rate limited per address (120 a minute, exact locally)", hit ? `first 429 at ${hit}` : "no 429 in 130");
+  } else skip("T20", "MCP rate limit per address", "the client's address isn't fixed from here; checked locally");
 }
 
 // ------------------------------------------------------------ T17 crawlers
