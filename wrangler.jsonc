@@ -15,7 +15,10 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/robots.txt"]
+    // Dev: the Worker fronts every request so it can stamp `noindex` on pages.
+    // robots.txt alone can't keep dev out of search: the zone's managed
+    // robots.txt is prepended to ours and its `Allow: /` wins the tie.
+    "run_worker_first": true
   },
   "vars": {
     "APP_URL": "https://qr-dev.amhazing.com",
@@ -44,6 +47,13 @@
   "env": {
     "production": {
       "name": "qr-amhazing",
+      // Production: static assets skip the Worker entirely.
+      "assets": {
+        "directory": "./dist",
+        "binding": "ASSETS",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/api/*", "/robots.txt"]
+      },
       "vars": {
         "APP_URL": "https://qr.amhazing.com",
         "ENVIRONMENT": "production"

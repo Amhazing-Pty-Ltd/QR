@@ -76,8 +76,8 @@ alone, never from anything else in the request.
 | T13 | A copied cookie outliving sign-out (S) | Sign-out deletes the session row | Suite T13 |
 | T14 | Deleted accounts leaving data behind (I) | One `DELETE` cascades to sessions, sign-in links, profile and codes | Suite T14 (checks every table) |
 | T15 | The demo sign-in reaching production, or demo accounts piling up (E, D) | Demo needs `DEMO_LOGINS=1` and a non-production `ENVIRONMENT`, and the production config has neither. Each demo account is new and isolated, on a `.invalid` domain no real account can have, and is deleted after 24 hours | Suite T15, `tests/policy.test.ts` |
-| T16 | Brute force and floods (D) | Workers Rate Limiting: 10 sign-in starts a minute per address, 60 writes a minute per user | Suite T16 |
-| T17 | The dev site being indexed or found (I) | Off production, `robots.txt` disallows everything and `X-Robots-Tag: noindex` is set. The dev host is never linked | Suite T17 |
+| T16 | Brute force and floods (D) | Workers Rate Limiting: 10 sign-in starts a minute per address, 60 writes a minute per user. Exact locally, a brake rather than a quota on the edge (see the assessment's residual risks) | Suite T16: exact count locally, limit engages against dev |
+| T17 | The dev site being indexed or found (I) | Off production the Worker fronts every request and sets `X-Robots-Tag: noindex` on pages and API alike. `robots.txt` asks crawlers to stay out too, but the zone's managed robots.txt is prepended and its `Allow: /` wins the tie, so the header is the control that counts. The dev host is never linked | Suite T17 (mutation-proven) |
 
 ### Abuse cases that controls can only reduce
 

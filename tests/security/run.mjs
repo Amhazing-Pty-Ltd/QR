@@ -370,16 +370,54 @@ if (LOCAL) {
 
 // ------------------------------------------------------------ T16 brute force / flooding
 {
-  const flood = new Agent("flood", `198.51.100.${Math.floor(Math.random() * 10) + 1}`);
-  const codes = [];
-  for (let i = 0; i < 12; i++) codes.push((await flood.req("POST", "/api/demo-login", { json: {}, keepCookies: false })).status);
-  check(codes.includes(429), "T16", "sign-in attempts are rate limited per address (10 a minute)", codes.join(","));
+  // Per account: 60 writes a minute. Keyed on the user, so it holds whatever
+  // addresses the caller sends from, and it is the check that proves the
+  // limiter is live on Cloudflare's edge. Locally the count is exact. On the
+  // edge it is per location and synced late: measured 20261204, the first 429
+  // came at write 171 of 300, 35 s in, at one of two locations. So remotely
+  // this proves the brake engages, not the number. Batches of ten in
+  // parallel, up to 300 small writes to one throwaway account.
+  const busy = new Agent("busy");
+  await busy.demo();
+  let hit = 0;
+  for (let n = 1; n <= 300 && !hit; n += 10) {
+    const batch = await Promise.all(Array.from({ length: 10 }, (_, i) => busy.req("PUT", "/api/me/profile", { json: { displayName: `Busy ${n + i}` } })));
+    for (const [i, r] of batch.entries()) {
+      if (r.status === 429) hit ||= n + i;
+      else if (r.status !== 200) throw new Error(`profile write ${n + i} answered ${r.status}`);
+    }
+  }
+  if (LOCAL) check(hit === 61, "T16", "writes are rate limited per account (60 a minute, exact locally)", hit ? `first 429 at write ${hit}` : "no 429 in 300 writes");
+  else check(hit > 0, "T16", "the per-account write limit engages on the edge", "no 429 in 300 writes");
+  if (hit) console.log(`        first 429 at write ${hit}`);
+  await busy.req("DELETE", "/api/me", { json: { confirm: "DELETE" } });
+
+  // Per address: 10 sign-in starts a minute. Only checkable where the client
+  // chooses its address. Requests from a cloud session leave through a
+  // rotating pool of addresses and land at several Cloudflare locations, so
+  // no single key reaches the limit (which is also why a per-address limit is
+  // weak against an attacker with a pool; see the assessment's residual risks).
+  if (LOCAL) {
+    const flood = new Agent("flood", `198.51.100.${Math.floor(Math.random() * 10) + 1}`);
+    const codes = [];
+    for (let i = 0; i < 12; i++) codes.push((await flood.req("POST", "/api/demo-login", { json: {}, keepCookies: false })).status);
+    check(codes.includes(429), "T16", "sign-in attempts are rate limited per address (10 a minute)", codes.join(","));
+  } else skip("T16", "sign-in rate limit per address", "the client's address isn't fixed from here; checked locally");
 }
 
 // ------------------------------------------------------------ T17 crawlers
 {
+  // robots.txt alone is not enough here: Cloudflare's managed robots.txt is
+  // prepended on the zone, and its `User-agent: * / Allow: /` wins a tie with
+  // our `Disallow: /`. The noindex header on every page is what keeps dev out.
   const robots = await (await fetch(`${BASE}/robots.txt`)).text();
-  check(/Disallow: \/\s*$/m.test(robots), "T17", "this non-production host tells crawlers to stay out");
+  check(/Disallow: \/\s*$/m.test(robots), "T17", "this non-production host's robots.txt asks crawlers to stay out");
+  const noindex = [];
+  for (const p of ["/", "/privacy", "/index.html", "/manifest.webmanifest", "/api/auth-config"]) {
+    const tag = (await fetch(`${BASE}${p}`)).headers.get("x-robots-tag") ?? "";
+    if (!/noindex/.test(tag)) noindex.push(`${p}: "${tag}"`);
+  }
+  check(noindex.length === 0, "T17", "every page and API response here carries X-Robots-Tag: noindex", noindex.join("; "));
 }
 
 console.log(`\n${passes} passed, ${failures} failed`);
