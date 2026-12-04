@@ -21,8 +21,9 @@ export function PrivacyPage() {
       <List spacing={4}>
         <List.Item>your name and email address, as Google gives them to us;</List.Item>
         <List.Item>a sign-in session, so you stay signed in for up to seven days;</List.Item>
-        <List.Item>your profile: a display name, your default code and your preferred colours;</List.Item>
-        <List.Item>the codes you save: a label and a web address for each.</List.Item>
+        <List.Item>your profile: a display name, your default code and your preferred colours and size;</List.Item>
+        <List.Item>the codes you save: a label and a web address for each;</List.Item>
+        <List.Item>for any code you choose to share, the random link and whether it shows your display name.</List.Item>
       </List>
       <Text>
         We don't keep your Google profile photo, Google's access tokens, or the IP address and browser of each sign-in. We ask Google only for your
@@ -31,6 +32,16 @@ export function PrivacyPage() {
       <Text>
         A saved web address can be private in itself (a document's sharing link, say). Treat saving one here like saving a bookmark: only save what
         you'd be happy for us to hold.
+      </Text>
+
+      <Title order={2} size="h3" mt="md">
+        Sharing a code
+      </Title>
+      <Text>
+        Nothing is shared unless you share it. Sharing a code makes a link with a long random part. Anyone with the link can see that one code, its
+        label and the address it opens, without signing in, and nothing else in your account. Your display name appears only if you tick the box.
+        Your Google name and email address never do. Shared pages ask search engines not to list them. Stop sharing and the link stops working at
+        once.
       </Text>
 
       <Title order={2} size="h3" mt="md">
@@ -45,7 +56,7 @@ export function PrivacyPage() {
         Your choices
       </Title>
       <List spacing={4}>
-        <List.Item>Download everything we hold from your profile at any time.</List.Item>
+        <List.Item>Download everything we hold from your profile at any time, and restore your codes and settings from that download later.</List.Item>
         <List.Item>Delete your account from your profile. Everything goes straight away, including every saved code.</List.Item>
         <List.Item>Demo accounts on our test site are deleted automatically within a day.</List.Item>
       </List>

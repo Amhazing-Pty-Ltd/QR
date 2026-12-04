@@ -12,4 +12,6 @@ export interface Env {
   /** Workers Rate Limiting bindings. Optional so a missing binding degrades, not crashes. */
   RL_AUTH?: RateLimit;
   RL_WRITE?: RateLimit;
+  /** Per-address limit on the public share route. */
+  RL_PUBLIC?: RateLimit;
 }

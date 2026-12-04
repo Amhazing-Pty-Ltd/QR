@@ -18,6 +18,7 @@ is added.
 | Account: name, email address | D1 `user` | Identifies a person, and an email address is phishing fuel |
 | Saved codes: label and URL | D1 `saved_code` | A URL can be private in itself (a document share link, an unlisted video) |
 | Profile: display name, default code, colours | D1 `profile` | Low on its own |
+| Share links | D1 `code_share` (random slug, code, owner, show-name flag) | Anyone holding a slug sees that one code: its label, address and style, and the owner's display name if they opted in |
 | Sessions | D1 `session` (token), browser cookie (token + HMAC signature) | Whoever holds a valid cookie *is* the user |
 | `BETTER_AUTH_SECRET`, Google client secret | Worker secrets (never in git) | Forge sessions, or pose as the app to Google |
 | The deploy path | GitHub repo, Cloudflare account, Harry's Google, GitHub and Cloudflare logins | Ship any code to everyone: the largest single risk |
@@ -66,10 +67,10 @@ alone, never from anything else in the request.
 | T3 | Reaching data without signing in, or with a forged cookie (S, I) | Session middleware before every data route, and signed cookies | Suite T3 |
 | T4 | Session theft by script or over plain HTTP (S) | `HttpOnly`, `SameSite=Lax`, and on HTTPS `Secure` with the `__Secure-` prefix. Sessions expire after seven days | Suite T4 (Secure checked against the deployed site) |
 | T5 | Cross-site request forgery: another site makes the user's browser save, delete or sign out (T) | Exact `Origin` match against `APP_URL` on every non-GET request, plus Better Auth's own origin check, plus SameSite cookies | Suite T5. Mutation test: with the check removed, T5 fails |
-| T6 | Malformed or oversized requests crash the Worker or leak internals (D, I) | JSON only (415 otherwise), 16 KB body cap, object bodies only, errors as one plain sentence with no stack | Suite T6 |
+| T6 | Malformed or oversized requests crash the Worker or leak internals (D, I) | JSON only (415 otherwise), 16 KB body cap (1 MB for a restore), object bodies only, errors as one plain sentence with no stack | Suite T6 |
 | T7 | Stored XSS through a saved URL or label, or SQL injection (T, E) | Server-side validation: http(s) only, no credentials in URLs, no control or bidi characters, length caps. React escapes all text and there are no HTML sinks. SQL is parameterised | Suite T7, `shared/validate.test.ts`. Policy tests forbid `innerHTML`, `eval` and interpolated SQL. The e2e drive proves a hostile label never runs |
 | T8 | One user reading or changing another's codes (IDOR), or moving ownership with extra JSON fields (E, I) | User id comes from the session and is in every `WHERE`. Unknown and not-yours both answer the same 404. Only named fields are read from a body | Suite T8. Mutation test: dropping the `user_id` predicate fails three T8 checks |
-| T9 | Injection through profile settings, or dangling references (T) | Style accepts four known keys of fixed shape. The default code must be the user's own, and deleting it clears the default (`ON DELETE SET NULL`) | Suite T9 |
+| T9 | Injection through profile settings, or dangling references (T) | Style accepts five known keys of fixed shape, and PNG size only from 512, 1024 or 2048 (no 100,000-pixel canvas). The default code must be the user's own, and deleting it clears the default (`ON DELETE SET NULL`) | Suite T9 |
 | T10 | Using the app as free storage (D) | 200 codes per user, URL and label length caps | Suite T10 |
 | T11 | Data export leaking secrets (I) | Export is built from named fields, never whole rows | Suite T11 |
 | T12 | A database leak exposing more than it must (I) | Google tokens, avatar, session IP and browser string are dropped before storage by Better Auth database hooks, with OAuth token encryption on as well. Session cookies need the Worker secret to forge | Suite T12, policy test on `minimise` |
@@ -78,6 +79,8 @@ alone, never from anything else in the request.
 | T15 | The demo sign-in reaching production, or demo accounts piling up (E, D) | Demo needs `DEMO_LOGINS=1` and a non-production `ENVIRONMENT`, and the production config has neither. Each demo account is new and isolated, on a `.invalid` domain no real account can have, and is deleted after 24 hours | Suite T15, `tests/policy.test.ts` |
 | T16 | Brute force and floods (D) | Workers Rate Limiting: 10 sign-in starts a minute per address, 60 writes a minute per user. Exact locally, a brake rather than a quota on the edge (see the assessment's residual risks) | Suite T16: exact count locally, limit engages against dev |
 | T17 | The dev site being indexed or found (I) | Off production the Worker fronts every request and sets `X-Robots-Tag: noindex` on pages and API alike. `robots.txt` asks crawlers to stay out too, but the zone's managed robots.txt is prepended and its `Allow: /` wins the tie, so the header is the control that counts. The dev host is never linked | Suite T17 (mutation-proven) |
+| T18 | Share links: guessing a link, reading more than the one code, someone else sharing or revoking your code, shared pages indexed, a link outliving its code or account (S, I, E) | The slug is the credential: 144 bits from the CSPRNG. Unknown, malformed and revoked slugs answer one identical 404, the shape is checked before the database, and lookups are limited to 120 a minute per address. The view is built field by field (label, url, style, sharedBy) with no ids, email or timestamps, and the name only on opt-in. Owner routes are scoped by the session's user id like every other. `no-store` and `X-Robots-Tag: noindex` on the API and the `/s/` pages in every environment. Revoke deletes the row; codes and accounts cascade | Suite T18 (anonymous checks against production too). Mutation tests: an unscoped revoke and a missing `/s/` noindex both fail it |
+| T19 | Restore from a data download: a crafted file reaching another account, re-opening a share, bypassing validation or the quota (T, E, D) | A restore only adds to the caller's own account. Every code goes through the same checks as a typed one. Ids, owners and share links in the file are ignored, a default code is linked only if it was restored or already the caller's, the 200-code limit holds, the body is capped at 1 MB, and it is a write like any other (Origin check, rate limit) | Suite T19. Mutation test: with the quota check removed, T19 fails |
 
 ### Abuse cases that controls can only reduce
 
@@ -87,6 +90,13 @@ alone, never from anything else in the request.
   our domain never appears in someone else's scam and there is no open
   redirect to abuse. It shows the exact destination under every code, and it
   refuses the `user@host` disguise and invisible bidi characters.
+- **Shared links used to lend a scam our domain.** A shared page sits on
+  qr.amhazing.com, so a phishing code shared through it borrows a little of
+  our name. The page never redirects: it shows the address and a plain
+  warning that we don't check where codes lead, and the visitor chooses
+  whether to open it. Shared pages are not indexed, so they can't be found by
+  searching. Reports go through [SECURITY.md](../../SECURITY.md), and a link
+  can be killed by deleting its row.
 - **Private URLs in saved codes.** A saved share link is a credential for
   someone else's document. We minimise what else we hold, protect the rows as
   above, and say so plainly on the privacy page. End-to-end encryption of

@@ -2,7 +2,7 @@
 // friendly messages). Every check here is also asserted in validate.test.ts
 // and, for the server, in the security suite.
 import { MAX_LABEL_LENGTH, MAX_NAME_LENGTH, MAX_URL_LENGTH } from "./limits";
-import { DEFAULT_STYLE, type Ecc, type QrStyle } from "./types";
+import { DEFAULT_STYLE, PNG_SIZES, type Ecc, type PngSize, type QrStyle } from "./types";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -66,7 +66,7 @@ export const cleanDisplayName = (v: unknown) => cleanText(v, MAX_NAME_LENGTH, "Y
 const HEX = /^#[0-9a-f]{6}$/;
 const ECC = new Set<Ecc>(["L", "M", "Q", "H"]);
 
-/** Accept only the four known keys with known shapes; anything else is dropped. */
+/** Accept only the five known keys with known shapes; anything else is dropped. */
 export function parseStyle(input: unknown): Result<QrStyle> {
   if (input === undefined || input === null) return { ok: true, value: { ...DEFAULT_STYLE } };
   if (typeof input !== "object" || Array.isArray(input)) return { ok: false, error: "The style is malformed." };
@@ -78,8 +78,11 @@ export function parseStyle(input: unknown): Result<QrStyle> {
   if (!ECC.has(ecc)) return { ok: false, error: "Error correction must be L, M, Q or H." };
   const logo = s.logo === undefined ? DEFAULT_STYLE.logo : s.logo;
   if (typeof logo !== "boolean") return { ok: false, error: "The logo setting must be true or false." };
+  // Styles saved before size existed have none: they get the default.
+  const size = s.size === undefined ? DEFAULT_STYLE.size : s.size;
+  if (!PNG_SIZES.includes(size as PngSize)) return { ok: false, error: "The PNG size must be 512, 1024 or 2048." };
   // A centre logo hides modules, so it needs the highest error correction.
-  return { ok: true, value: { fg, bg, ecc: logo ? "H" : ecc, logo } };
+  return { ok: true, value: { fg, bg, ecc: logo ? "H" : ecc, logo, size: size as PngSize } };
 }
 
 function luminance(hex: string): number {

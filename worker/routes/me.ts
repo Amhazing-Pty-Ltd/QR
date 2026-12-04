@@ -1,10 +1,10 @@
 import { Hono } from "hono";
-import { DEMO_EMAIL_DOMAIN } from "../../shared/limits";
-import type { MePayload } from "../../shared/types";
-import { cleanDisplayName, parseStyle } from "../../shared/validate";
+import { DEMO_EMAIL_DOMAIN, MAX_CODES_PER_USER, MAX_IMPORT_BYTES } from "../../shared/limits";
+import type { ImportResult, MePayload } from "../../shared/types";
+import { cleanDisplayName, cleanLabel, normaliseUrl, parseStyle } from "../../shared/validate";
 import { getCode, listCodes, loadProfile, saveProfile } from "../data";
 import type { Env } from "../env";
-import { HttpError, rateLimit, readJson, type Vars } from "../lib";
+import { HttpError, newId, now, rateLimit, readJson, type Vars } from "../lib";
 
 export const me = new Hono<{ Bindings: Env; Variables: Vars }>();
 
@@ -59,6 +59,74 @@ me.get("/export", async (c) => {
       "content-disposition": 'attachment; filename="qr-my-data.json"',
     },
   });
+});
+
+/**
+ * Restore from a file made by /export. It only ever ADDS: codes already in the
+ * account stay as they are, and nothing is deleted. Every code goes through
+ * the same validation as a typed one. Ids, share links and the account section
+ * in the file are ignored: new rows get new ids, and sharing is switched on
+ * again by hand, so a file can never re-open a link the owner closed.
+ */
+me.post("/import", async (c) => {
+  const userId = c.get("userId");
+  await rateLimit(c.env.RL_WRITE, `user:${userId}`);
+  const body = await readJson(c, MAX_IMPORT_BYTES);
+  const incoming = body.savedCodes ?? [];
+  if (!Array.isArray(incoming)) throw new HttpError(400, "That file isn't a QR data export.");
+  const fileProfile = body.profile && typeof body.profile === "object" ? (body.profile as Record<string, unknown>) : {};
+  if (!incoming.length && !Object.keys(fileProfile).length) throw new HttpError(400, "That file isn't a QR data export.");
+
+  const existing = await listCodes(c.env.DB, userId);
+  const seen = new Map(existing.map((x) => [`${x.label}\n${x.url}`, x.id]));
+  const result = { added: 0, duplicates: 0, invalid: 0, overLimit: 0 };
+  const idFromFile = new Map<string, string>();
+  let room = MAX_CODES_PER_USER - existing.length;
+  const at = now();
+  const inserts: D1PreparedStatement[] = [];
+  for (const raw of incoming) {
+    const item = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+    const label = cleanLabel(item.label);
+    const url = normaliseUrl(item.url);
+    if (!label.ok || !url.ok) {
+      result.invalid++;
+      continue;
+    }
+    const key = `${label.value}\n${url.value}`;
+    const have = seen.get(key);
+    if (have) {
+      result.duplicates++;
+      if (typeof item.id === "string") idFromFile.set(item.id, have);
+      continue;
+    }
+    if (room <= 0) {
+      result.overLimit++;
+      continue;
+    }
+    const id = newId();
+    inserts.push(
+      c.env.DB.prepare("INSERT INTO saved_code (id, user_id, label, url, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)").bind(id, userId, label.value, url.value, at),
+    );
+    seen.set(key, id);
+    if (typeof item.id === "string") idFromFile.set(item.id, id);
+    room--;
+    result.added++;
+  }
+  if (inserts.length) await c.env.DB.batch(inserts);
+
+  // Profile: take the file's name and style when they're valid; the default
+  // follows its code to whatever id that code has now (or stays as it is).
+  const current = await loadProfile(c.env.DB, userId);
+  const name = fileProfile.displayName === undefined ? null : cleanDisplayName(fileProfile.displayName);
+  const style = fileProfile.style === undefined ? null : parseStyle(fileProfile.style);
+  const mappedDefault = typeof fileProfile.defaultCodeId === "string" ? idFromFile.get(fileProfile.defaultCodeId) : undefined;
+  await saveProfile(c.env.DB, userId, {
+    // An empty name in the file never blanks the one you have now.
+    displayName: name?.ok && name.value ? name.value : current.displayName,
+    style: style?.ok ? style.value : current.style,
+    defaultCodeId: mappedDefault ?? current.defaultCodeId,
+  });
+  return c.json<ImportResult>({ ...result, profile: await loadProfile(c.env.DB, userId) });
 });
 
 /**

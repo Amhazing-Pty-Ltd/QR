@@ -114,6 +114,9 @@ function rulesForAllCrawlers(text) {
   return rules;
 }
 
+/** A well-formed share slug nobody was given. */
+const randomSlug = () => Buffer.from(crypto.getRandomValues(new Uint8Array(18))).toString("base64url");
+
 const noLeak = (text) => !/D1_ERROR|SQLITE|at [\w.]+ \(|node_modules|stack/i.test(text);
 
 // ------------------------------------------------------------ T1 headers
@@ -204,7 +207,13 @@ if ((await new Agent("cfg").req("GET", "/api/auth-config")).data?.demo !== true)
   const robots = await (await fetch(`${BASE}/robots.txt`)).text();
   const all = rulesForAllCrawlers(robots);
   check(all.includes("disallow: /api/") && !all.includes("disallow: /"), "T17", "robots.txt keeps crawlers out of /api only", all.join("; "));
-  for (const id of ["T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T16"]) skip(id, "signed-in checks", "need demo sign-in; run against dev");
+  // Share links, read-only: a made-up slug is a plain 404 with no index tag
+  // dropped, and shared pages carry noindex even though the rest of the site doesn't.
+  const fake = await anon.req("GET", `/api/share/${randomSlug()}`);
+  check(fake.status === 404 && fake.data?.error === "Not found." && /noindex/.test(fake.headers.get("x-robots-tag") ?? ""), "T18", "an unknown share link is a plain 404, kept out of search", `${fake.status} ${fake.text}`);
+  const sharePage = await fetch(`${BASE}/s/${randomSlug()}`);
+  check(sharePage.status === 200 && /noindex/.test(sharePage.headers.get("x-robots-tag") ?? ""), "T18", "shared-code pages carry X-Robots-Tag: noindex in production too");
+  for (const id of ["T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T16", "T19"]) skip(id, "signed-in checks", "need demo sign-in; run against dev");
   console.log(`\n${passes} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);
 }
@@ -325,6 +334,8 @@ await bob.demo();
   check(r.status === 200 && r.data.defaultCodeId === alice.codeId && !("evil" in r.data.style), "T9", "profile saves; unknown style keys are dropped");
   const css = await alice.req("PUT", "/api/me/profile", { json: { style: { fg: "red;background:url(//evil.example)" } } });
   check(css.status === 400, "T9", "CSS injection through a colour is refused");
+  const huge = await alice.req("PUT", "/api/me/profile", { json: { style: { size: 100000 } } });
+  check(huge.status === 400, "T9", "only the three PNG sizes are accepted (no 100,000-pixel canvas)", `${huge.status}`);
   await alice.req("DELETE", `/api/codes/${alice.codeId}`);
   const me = await alice.req("GET", "/api/me");
   check(me.data.profile.defaultCodeId === null, "T9", "deleting the default code clears the default (no dangling reference)");
@@ -428,6 +439,159 @@ if (LOCAL) {
     for (let i = 0; i < 12; i++) codes.push((await flood.req("POST", "/api/demo-login", { json: {}, keepCookies: false })).status);
     check(codes.includes(429), "T16", "sign-in attempts are rate limited per address (10 a minute)", codes.join(","));
   } else skip("T16", "sign-in rate limit per address", "the client's address isn't fixed from here; checked locally");
+}
+
+// ------------------------------------------------------------ T18 share links
+// The slug is the credential. Everything else about a shared code is fixed by
+// the owner's choices: one code, its label and address, and a name only if
+// they ticked the box.
+{
+  const carol = new Agent("carol");
+  const dave = new Agent("dave");
+  await carol.demo();
+  await dave.demo();
+  await carol.req("PUT", "/api/me/profile", { json: { displayName: "Carol C" } });
+  const made = await carol.req("POST", "/api/codes", { json: { label: "Carol's menu", url: "https://example.com/menu" } });
+  const other = await carol.req("POST", "/api/codes", { json: { label: "Carol unshared", url: "https://example.com/private-carol" } });
+  const id = made.data.id;
+  check(made.data.share === null, "T18", "a new code is not shared until its owner says so");
+
+  const on = await carol.req("PUT", `/api/codes/${id}/share`, { json: {} });
+  const slug = on.data?.share?.slug ?? "";
+  check(on.status === 200 && /^[A-Za-z0-9_-]{24}$/.test(slug) && on.data.share.showName === false, "T18", "sharing makes a 24-character random link, name hidden by default", `${on.status} ${on.text}`);
+  const again = await carol.req("PUT", `/api/codes/${id}/share`, { json: { showName: false } });
+  check(again.data?.share?.slug === slug, "T18", "changing the share settings keeps the same link");
+
+  const anon = new Agent("anon-share");
+  const view = await anon.req("GET", `/api/share/${slug}`);
+  check(view.status === 200 && JSON.stringify(Object.keys(view.data ?? {}).sort()) === JSON.stringify(["label", "sharedBy", "style", "url"]), "T18", "an anonymous visitor gets exactly label, url, style and sharedBy", Object.keys(view.data ?? {}).join(","));
+  check(view.data?.sharedBy === null && view.data?.url === "https://example.com/menu", "T18", "no name is shown unless the owner opts in");
+  check(!view.text.includes(id) && !view.text.includes(carol.email) && !view.text.includes("Demo visitor") && !/createdAt|user/i.test(view.text), "T18", "the shared view carries no ids, email, account name or timestamps");
+  check(/no-store/.test(view.headers.get("cache-control") ?? "") && /noindex/.test(view.headers.get("x-robots-tag") ?? ""), "T18", "shared views are no-store and noindex");
+  check(!view.text.includes("private-carol"), "T18", "a link shows one code, never the owner's others");
+
+  const named = await carol.req("PUT", `/api/codes/${id}/share`, { json: { showName: true } });
+  const viewNamed = await anon.req("GET", `/api/share/${slug}`);
+  check(named.data?.share?.showName === true && viewNamed.data?.sharedBy === "Carol C", "T18", "opting in shows the chosen display name");
+  const badFlag = await carol.req("PUT", `/api/codes/${id}/share`, { json: { showName: "yes" } });
+  check(badFlag.status === 400, "T18", "showName must be a real boolean", `${badFlag.status}`);
+
+  // Someone else's code: same 404 as a code that doesn't exist.
+  const steal = await dave.req("PUT", `/api/codes/${other.data.id}/share`, { json: {} });
+  const ghost = await dave.req("PUT", "/api/codes/00000000000000000000000000000000/share", { json: {} });
+  check(steal.status === 404 && steal.text === ghost.text, "T18", "Dave can't share Carol's code (404, same as no such code)", `${steal.status}`);
+  const revokeOthers = await dave.req("DELETE", `/api/codes/${id}/share`);
+  check(revokeOthers.status === 404 && (await anon.req("GET", `/api/share/${slug}`)).status === 200, "T18", "Dave can't stop Carol's share", `${revokeOthers.status}`);
+  const forged = await carol.req("PUT", `/api/codes/${other.data.id}/share`, { json: {}, origin: "https://evil.example" });
+  check(forged.status === 403, "T18", "a share from another site's page is refused (CSRF)", `${forged.status}`);
+  const anonShare = await anon.req("PUT", `/api/codes/${id}/share`, { json: {} });
+  check(anonShare.status === 401, "T18", "sharing needs a session", `${anonShare.status}`);
+
+  // Guessing: wrong, malformed and over-long slugs all look the same.
+  const answers = await Promise.all([randomSlug(), "short", `${slug}x`, "..%2F..%2Fapi%2Fme", "%27%20OR%201=1--", slug.toLowerCase() === slug ? slug.toUpperCase() : slug.toLowerCase()].map((s) => anon.req("GET", `/api/share/${s}`)));
+  check(answers.every((r) => r.status === 404 && r.text === answers[0].text && noLeak(r.text)), "T18", "unknown, malformed and case-changed slugs get identical 404s", answers.map((r) => r.status).join(","));
+
+  const pageTag = (await fetch(`${BASE}/s/${slug}`)).headers.get("x-robots-tag") ?? "";
+  check(/noindex/.test(pageTag), "T18", "the shared-code page itself is noindex");
+
+  // Revoke ends it; sharing again is a new link; deleting cascades.
+  const off = await carol.req("DELETE", `/api/codes/${id}/share`);
+  check(off.status === 200 && off.data?.share === null && (await anon.req("GET", `/api/share/${slug}`)).status === 404, "T18", "stop sharing: the link answers 404 at once");
+  const reshared = await carol.req("PUT", `/api/codes/${id}/share`, { json: {} });
+  const slug2 = reshared.data?.share?.slug;
+  check(slug2 && slug2 !== slug && (await anon.req("GET", `/api/share/${slug}`)).status === 404, "T18", "sharing again makes a new link; the old one stays dead");
+  await carol.req("DELETE", `/api/codes/${id}`);
+  check((await anon.req("GET", `/api/share/${slug2}`)).status === 404, "T18", "deleting a code kills its link");
+  if (LOCAL) check(sql(`SELECT COUNT(*) AS n FROM code_share WHERE code_id = '${id}'`)[0].n === 0, "T18", "database: no share row outlives its code");
+
+  const last = await carol.req("PUT", `/api/codes/${other.data.id}/share`, { json: {} });
+  const slug3 = last.data.share.slug;
+  await carol.req("DELETE", "/api/me", { json: { confirm: "DELETE" } });
+  check((await anon.req("GET", `/api/share/${slug3}`)).status === 404, "T18", "deleting the account kills every link it made");
+  if (LOCAL) check(sql(`SELECT COUNT(*) AS n FROM code_share WHERE user_id = '${carol.id}'`)[0].n === 0, "T18", "database: no share row outlives its account");
+
+  // Guessing at speed: the public route is limited per address.
+  if (LOCAL) {
+    const guesser = new Agent("guesser", `203.0.113.${Math.floor(Math.random() * 200) + 20}`);
+    let hit = 0;
+    for (let n = 1; n <= 130 && !hit; n += 10) {
+      const batch = await Promise.all(Array.from({ length: 10 }, () => guesser.req("GET", `/api/share/${randomSlug()}`)));
+      for (const [i, r] of batch.entries()) if (r.status === 429) hit ||= n + i;
+    }
+    check(hit === 121, "T18", "share lookups are rate limited per address (120 a minute, exact locally)", hit ? `first 429 at ${hit}` : "no 429 in 130");
+  } else skip("T18", "share lookup rate limit per address", "the client's address isn't fixed from here; checked locally");
+  globalThis.dave = dave;
+}
+
+// ------------------------------------------------------------ T19 restore from a data export
+// A restore only ever adds to the caller's own account, through the same
+// validation as a typed code. Ids, owners and share links in the file are
+// ignored, so a file can't reach into another account or re-open a link.
+{
+  const erin = new Agent("erin");
+  await erin.demo();
+  const dave = globalThis.dave;
+  const daveCode = await dave.req("POST", "/api/codes", { json: { label: "Dave's", url: "https://example.com/dave" } });
+  const daveShare = await dave.req("PUT", `/api/codes/${daveCode.data.id}/share`, { json: {} });
+  const daveExport = (await dave.req("GET", "/api/me/export")).data;
+  check(Array.isArray(daveExport?.savedCodes) && daveExport.savedCodes.length === 1, "T19", "an export is the restore format", JSON.stringify(daveExport?.savedCodes?.length));
+
+  const file = {
+    ...daveExport,
+    profile: { displayName: "Erin E", style: { fg: "#112233", bg: "#ffffff", ecc: "Q", logo: false }, defaultCodeId: "file-id-2" },
+    savedCodes: [
+      ...daveExport.savedCodes, // carries Dave's id and share slug
+      { id: "file-id-2", label: "Erin's site", url: "example.org/erin", user_id: dave.id ?? "x", userId: dave.id ?? "x", share: { slug: daveShare.data.share.slug, showName: true } },
+      { id: "file-id-3", label: "Script", url: "javascript:alert(1)" },
+      { id: "file-id-4", label: "<img src=x onerror=alert(1)>", url: "data:text/html,hi" },
+      { id: "file-id-5", label: "", url: "https://example.org/nolabel" },
+      { id: "file-id-6", label: "Erin's site", url: "https://example.org/erin" }, // same as file-id-2 after normalising
+    ],
+  };
+  const r = await erin.req("POST", "/api/me/import", { json: file });
+  check(r.status === 200 && r.data.added === 2 && r.data.invalid === 3 && r.data.duplicates === 1 && r.data.overLimit === 0, "T19", "a restore adds the valid codes and counts the rest", r.text.slice(0, 160));
+  const mine = (await erin.req("GET", "/api/codes")).data;
+  check(mine.length === 2 && mine.every((c) => c.share === null), "T19", "restored codes are never shared, whatever the file says");
+  check(!mine.some((c) => c.id === daveCode.data.id || c.id.startsWith("file-id")), "T19", "restored codes get new ids, not the file's");
+  check(mine.every((c) => /^https:\/\//.test(c.url)) && !mine.some((c) => /javascript|data:|onerror/.test(c.url + c.label)), "T19", "every restored code passed the normal URL and label checks");
+  const erinsSite = mine.find((c) => c.label === "Erin's site");
+  check(r.data.profile.displayName === "Erin E" && r.data.profile.style.ecc === "Q" && r.data.profile.defaultCodeId === erinsSite?.id, "T19", "the profile is restored and the default follows its code to the new id");
+
+  const daveAfter = (await dave.req("GET", "/api/codes")).data;
+  check(daveAfter.length === 1 && daveAfter[0].share?.slug === daveShare.data.share.slug, "T19", "the file's owner is untouched: Dave's code and link are still his");
+  const daveLink = await new Agent("anon-restore").req("GET", `/api/share/${daveShare.data.share.slug}`);
+  check(daveLink.data?.url === "https://example.com/dave" && daveLink.data?.sharedBy === null, "T19", "a slug in the file doesn't move Dave's link or change its settings");
+  if (LOCAL) {
+    const owners = sql(`SELECT DISTINCT user_id FROM saved_code WHERE user_id IN ('${erin.id}', '${dave.id}') AND url LIKE '%example.org%'`).map((x) => x.user_id);
+    check(owners.length === 1 && owners[0] === erin.id, "T19", "database: every restored row belongs to the caller");
+  }
+
+  // Someone else's real code id as the default: ignored, not linked.
+  const sneaky = await erin.req("POST", "/api/me/import", { json: { profile: { defaultCodeId: daveCode.data.id }, savedCodes: [] } });
+  check(sneaky.status === 200 && sneaky.data.profile.defaultCodeId === erinsSite?.id, "T19", "a default pointing at someone else's code is ignored");
+
+  const again = await erin.req("POST", "/api/me/import", { json: file });
+  check(again.data?.added === 0 && again.data?.duplicates === 3, "T19", "restoring the same file twice adds nothing", again.text.slice(0, 120));
+
+  // Quota: a file can't push an account past the per-account limit.
+  const many = Array.from({ length: 205 }, (_, i) => ({ label: `Bulk ${i}`, url: `https://example.net/${i}` }));
+  const bulk = await erin.req("POST", "/api/me/import", { json: { savedCodes: many } });
+  const count = (await erin.req("GET", "/api/codes")).data.length;
+  check(bulk.status === 200 && bulk.data.added === 198 && bulk.data.overLimit === 7 && count === 200, "T19", "a restore stops at the 200-code limit", `${bulk.text.slice(0, 120)} total ${count}`);
+
+  // Shape and size.
+  const notExport = await erin.req("POST", "/api/me/import", { json: { savedCodes: "lots" } });
+  const empty = await erin.req("POST", "/api/me/import", { json: {} });
+  check(notExport.status === 400 && empty.status === 400 && noLeak(notExport.text), "T19", "a file that isn't an export is refused plainly", `${notExport.status} ${empty.status}`);
+  const huge = await erin.req("POST", "/api/me/import", { body: JSON.stringify({ savedCodes: [], pad: "x".repeat(1_100_000) }), headers: { "content-type": "application/json" } });
+  check(huge.status === 413, "T19", "a restore over 1 MB is refused", `${huge.status}`);
+  const forged = await erin.req("POST", "/api/me/import", { json: file, origin: "https://evil.example" });
+  check(forged.status === 403, "T19", "a restore from another site's page is refused (CSRF)", `${forged.status}`);
+  const anon = await new Agent("anon-import").req("POST", "/api/me/import", { json: file });
+  check(anon.status === 401, "T19", "a restore needs a session", `${anon.status}`);
+
+  await erin.req("DELETE", "/api/me", { json: { confirm: "DELETE" } });
+  await dave.req("DELETE", "/api/me", { json: { confirm: "DELETE" } });
 }
 
 // ------------------------------------------------------------ T17 crawlers

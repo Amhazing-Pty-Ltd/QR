@@ -78,6 +78,7 @@ const input = (page) => page.getByRole("textbox", { name: "Web address", exact: 
 
   // Centre logo still scans.
   await page.getByRole("button", { name: "Style and size" }).click();
+  check(await page.getByRole("switch", { name: /bulb in the centre/ }).isChecked(), "the Amhazing bulb is on by default");
   await page.getByRole("switch", { name: /bulb in the centre/ }).check();
   await page.waitForTimeout(300);
   check((await scanPreview(page)) === "https://example.com/hello", "with the centre logo, the code still scans");
@@ -108,7 +109,7 @@ const input = (page) => page.getByRole("textbox", { name: "Web address", exact: 
 
 // ------------------------------------------------------------ signed in (throwaway demo account)
 {
-  const { ctx, page } = await session("user");
+  const { ctx, page } = await session("user", { permissions: ["clipboard-read", "clipboard-write"] });
   await page.goto(BASE);
   await page.getByRole("button", { name: "Try a demo account" }).click();
   await page.getByRole("heading", { level: 1, name: "Hi, Demo visitor" }).waitFor();
@@ -161,11 +162,124 @@ const input = (page) => page.getByRole("textbox", { name: "Web address", exact: 
   await page.getByRole("heading", { level: 1, name: "Hi, Tester" }).waitFor();
   check(true, "display name shows in the greeting");
 
+  // PNG size is part of the saved default style.
+  await page.getByRole("button", { name: "Style and size" }).click();
+  // Mantine's Select yields two labelled elements; the first is the visible input.
+  const sizeBox = page.getByLabel("PNG size (pixels)", { exact: true }).first();
+  await page.waitForTimeout(400); // let the accordion finish opening
+  await sizeBox.focus();
+  await page.keyboard.press("ArrowDown"); // opens the list on the current size
+  await page.getByRole("option", { name: "2048", exact: true }).waitFor();
+  for (let i = 0; i < 3 && (await page.getByRole("option", { name: "2048", exact: true }).getAttribute("data-combobox-selected")) === null; i++) await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  check((await sizeBox.inputValue()) === "2048", "PNG size can be picked with the keyboard", await sizeBox.inputValue());
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("menuitem", { name: "Profile and data" }).click();
+  await prof.getByRole("button", { name: "Use current style as default" }).click();
+  await prof.getByText("PNG size are now your default").waitFor();
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await page.getByRole("heading", { level: 1, name: "Hi, Tester" }).waitFor();
+  await page.getByRole("button", { name: "Style and size" }).click();
+  // The profile loads after the page does: wait for it rather than race it.
+  await page.waitForFunction(() => [...document.querySelectorAll("input")].some((i) => i.value === "2048"), null, { timeout: 5000 }).catch(() => {});
+  check((await sizeBox.inputValue()) === "2048", "a saved PNG size comes back after a reload", await sizeBox.inputValue());
+  const [big] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download PNG" }).click()]);
+  // Width and height sit at bytes 16-23 of a PNG (the IHDR chunk).
+  const head = (await import("node:fs")).readFileSync(await big.path());
+  const dims = [head.readUInt32BE(16), head.readUInt32BE(20)];
+  check(dims[0] === 2048 && dims[1] === 2048, "the PNG download uses the saved size", dims.join("x"));
+  {
+    // Decode the downloaded file itself, on a blank page (no CSP there).
+    const blank = await ctx.newPage();
+    const px = await blank.evaluate(async (src) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = c.height = 800;
+      const g = c.getContext("2d");
+      g.drawImage(img, 0, 0, 800, 800);
+      return Array.from(g.getImageData(0, 0, 800, 800).data);
+    }, `data:image/png;base64,${head.toString("base64")}`);
+    await blank.close();
+    check(jsQR(Uint8ClampedArray.from(px), 800, 800)?.data === "https://example.com/second", "the exact-size PNG download scans, bulb and all");
+  }
+
   // Delete one code.
   await page.getByRole("button", { name: `Delete ${evil}`, exact: true }).click();
   await page.getByRole("dialog", { name: "Delete this code?" }).getByRole("button", { name: "Delete" }).click();
   await page.getByText(evil, { exact: true }).waitFor({ state: "detached" });
   check(true, "a code can be deleted");
+
+  // Share a code, open the link as a stranger, then stop sharing.
+  await page.getByRole("button", { name: "Share My site", exact: true }).click();
+  const shareDlg = page.getByRole("dialog", { name: "Share “My site”" });
+  await shareDlg.getByRole("checkbox", { name: /Show my display name/ }).check();
+  await shareDlg.getByRole("button", { name: "Create link" }).click();
+  const linkBox = shareDlg.getByRole("textbox", { name: "Link", exact: true });
+  await linkBox.waitFor();
+  const link = await linkBox.inputValue();
+  check(/\/s\/[A-Za-z0-9_-]{24}$/.test(link), "sharing gives a /s/ link with a long random part", link);
+  await shareDlg.getByRole("button", { name: "Copy link" }).click();
+  await shareDlg.getByText("Link copied").waitFor();
+  check((await page.evaluate(() => navigator.clipboard.readText())) === link, "Copy link puts the link on the clipboard");
+  await page.screenshot({ path: `${SHOTS}/10-share-dialog.png` });
+  await shareDlg.getByRole("button", { name: "Done" }).click();
+  check(await page.getByText("Shared", { exact: true }).isVisible(), "a shared code is badged in the list");
+
+  {
+    const { ctx: sctx, page: spage } = await session("stranger", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const res = await spage.goto(link);
+    check(/noindex/.test(res.headers()["x-robots-tag"] ?? ""), "the shared page is noindex");
+    await spage.getByRole("heading", { level: 1, name: "My site" }).waitFor();
+    check(await spage.getByText("Shared by Tester", { exact: true }).isVisible(), "the stranger sees the chosen display name");
+    check((await scanPreview(spage)) === "https://example.com/second", "the shared code scans back to its address");
+    check(await spage.getByRole("link", { name: "https://example.com/second" }).isVisible(), "the address is shown as a link the visitor chooses to follow");
+    check(spage.url() === link, "the shared page never redirects on its own");
+    check(await spage.getByText("We don't check where codes lead").isVisible(), "the shared page warns that codes aren't checked");
+    check(!(await spage.content()).includes("demo-"), "the shared page carries no account email");
+    await spage.screenshot({ path: `${SHOTS}/11-shared-phone.png`, fullPage: true });
+
+    await page.getByRole("button", { name: "Share My site", exact: true }).click();
+    await shareDlg.getByRole("button", { name: "Stop sharing" }).click();
+    await shareDlg.getByRole("button", { name: "Create link" }).waitFor();
+    await shareDlg.getByRole("button", { name: "Done" }).click();
+    expected = [/status of 404/];
+    await spage.reload();
+    await spage.getByRole("heading", { level: 1, name: "This link doesn't work" }).waitFor();
+    check(true, "after Stop sharing, the link shows \"This link doesn't work\"");
+    await spage.screenshot({ path: `${SHOTS}/12-share-revoked.png` });
+    expected = [];
+    await sctx.close();
+  }
+
+  // Restore the export taken before the delete: the deleted code comes back,
+  // the one still here is skipped.
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("menuitem", { name: "Profile and data" }).click();
+  await prof.locator('input[type="file"]').setInputFiles(await exp.path());
+  await prof.getByText("Added 1 code. 1 was already here.").waitFor();
+  check(true, "restoring a download adds what's missing and skips what's there");
+  await page.screenshot({ path: `${SHOTS}/13-restore.png` });
+  await page.keyboard.press("Escape");
+  await prof.waitFor({ state: "detached" });
+  const main = page.locator("#main");
+  await main.getByText(evil, { exact: true }).waitFor();
+  check((await page.evaluate(() => window.__xss)) === undefined, "a restored label still shows as text and never runs");
+
+  // Quick filter.
+  const filter = page.getByRole("searchbox", { name: "Filter your codes" });
+  await filter.fill("SITE");
+  await page.getByText("1 of 2 shown").waitFor();
+  check((await main.getByText(evil, { exact: true }).count()) === 0 && (await main.getByText("My site", { exact: true }).isVisible()), "the filter narrows the list by label, any case");
+  await filter.fill("example.com/first");
+  check(await main.getByText(evil, { exact: true }).isVisible(), "the filter matches the address too");
+  await filter.fill("nothing-like-this");
+  await page.getByText("No codes match").waitFor();
+  await page.screenshot({ path: `${SHOTS}/14-filter.png` });
+  await filter.press("Escape");
+  check((await filter.inputValue()) === "" && (await main.getByText("My site", { exact: true }).isVisible()), "Escape clears the filter");
 
   // Offline: the service worker serves the shell and codes are still made on-device.
   await page.evaluate(() => navigator.serviceWorker.ready);

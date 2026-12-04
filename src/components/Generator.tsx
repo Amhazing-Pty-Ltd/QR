@@ -2,7 +2,7 @@ import { Accordion, Alert, Button, Card, ColorInput, Group, SegmentedControl, Se
 import { IconCopy, IconDeviceFloppy, IconDownload, IconShare } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { MAX_LABEL_LENGTH } from "../../shared/limits";
-import type { Ecc, QrStyle } from "../../shared/types";
+import { PNG_SIZES, type Ecc, type PngSize, type QrStyle } from "../../shared/types";
 import { normaliseUrl, scanWarning } from "../../shared/validate";
 import { downloadBlob, fileNameFor, makeMatrix, toPngBlob, toSvgFile } from "../qr";
 import { QrPreview } from "./QrPreview";
@@ -17,10 +17,9 @@ interface Props {
   onSignIn?: () => void;
 }
 
-const SIZES = ["512", "1024", "2048"];
+const SIZES = PNG_SIZES.map(String);
 
 export function Generator({ text, onText, style, onStyle, onSave, onSignIn }: Props) {
-  const [size, setSize] = useState("1024");
   const [label, setLabel] = useState("");
   const [note, setNote] = useState<{ ok: boolean; msg: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,7 +38,7 @@ export function Generator({ text, onText, style, onStyle, onSave, onSignIn }: Pr
   const canShareFiles = typeof navigator !== "undefined" && "canShare" in navigator;
   const canCopy = typeof window !== "undefined" && "ClipboardItem" in window;
 
-  const png = () => toPngBlob(built!.matrix!, style, Number(size));
+  const png = () => toPngBlob(built!.matrix!, style, style.size);
   const run = async (fn: () => Promise<void>) => {
     setNote(null);
     try {
@@ -208,7 +207,7 @@ export function Generator({ text, onText, style, onStyle, onSave, onSignIn }: Pr
                   </Text>
                 </div>
                 <Switch label="Amhazing bulb in the centre (uses High error correction)" checked={style.logo} onChange={(e) => onStyle({ ...style, logo: e.currentTarget.checked, ecc: e.currentTarget.checked ? "H" : style.ecc })} />
-                <Select label="PNG size (pixels)" data={SIZES} value={size} onChange={(v) => v && setSize(v)} allowDeselect={false} w={180} />
+                <Select label="PNG size (pixels)" data={SIZES} value={String(style.size)} onChange={(v) => v && onStyle({ ...style, size: Number(v) as PngSize })} allowDeselect={false} w={180} />
               </Stack>
             </Accordion.Panel>
           </Accordion.Item>

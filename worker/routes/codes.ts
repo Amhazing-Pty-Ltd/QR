@@ -1,9 +1,9 @@
 import { Hono } from "hono";
 import { MAX_CODES_PER_USER } from "../../shared/limits";
 import { cleanLabel, normaliseUrl } from "../../shared/validate";
-import { countCodes, getCode, listCodes } from "../data";
+import { countCodes, deleteShare, getCode, listCodes, upsertShare } from "../data";
 import type { Env } from "../env";
-import { HttpError, newId, now, rateLimit, readJson, type Vars } from "../lib";
+import { HttpError, newId, newSlug, now, rateLimit, readJson, type Vars } from "../lib";
 
 export const codes = new Hono<{ Bindings: Env; Variables: Vars }>();
 
@@ -52,4 +52,30 @@ codes.delete("/:id", async (c) => {
   // Same answer for "not yours" and "doesn't exist": no confirming that an id is real.
   if (!res.meta.changes) throw new HttpError(404, "Code not found.");
   return c.json({ ok: true });
+});
+
+/**
+ * Switch on a share link for one code, or change whether it shows the owner's
+ * display name. Body: { showName?: boolean } (anything else is ignored).
+ * Answers the updated code, which now carries share.slug.
+ */
+codes.put("/:id/share", async (c) => {
+  const userId = c.get("userId");
+  await rateLimit(c.env.RL_WRITE, `user:${userId}`);
+  const existing = await getCode(c.env.DB, userId, c.req.param("id"));
+  if (!existing) throw new HttpError(404, "Code not found.");
+  const body = await readJson(c);
+  if (body.showName !== undefined && typeof body.showName !== "boolean") throw new HttpError(400, "showName must be true or false.");
+  const showName = body.showName ?? existing.share?.showName ?? false;
+  await upsertShare(c.env.DB, userId, existing.id, existing.share?.slug ?? newSlug(), showName);
+  return c.json(await getCode(c.env.DB, userId, existing.id));
+});
+
+/** Stop sharing. The old link answers 404 from now on; sharing again makes a new one. */
+codes.delete("/:id/share", async (c) => {
+  const userId = c.get("userId");
+  await rateLimit(c.env.RL_WRITE, `user:${userId}`);
+  const id = c.req.param("id");
+  if (!(await deleteShare(c.env.DB, userId, id))) throw new HttpError(404, "Code not found.");
+  return c.json(await getCode(c.env.DB, userId, id));
 });

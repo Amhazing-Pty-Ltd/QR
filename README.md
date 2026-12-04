@@ -13,11 +13,15 @@ open source under the GPL-3.0.
 - Makes a QR code from any http or https address, on your device. Shows the
   exact address under the code so you know what it opens.
 - Downloads as PNG (choose the size) or SVG, and copies or shares the image.
-- Colours, error-correction level, and an optional Amhazing bulb in the
-  centre. Warns you if the colours might not scan.
+- Colours, error-correction level, and the Amhazing bulb in the centre (on by
+  default, and you can turn it off). Warns you if the colours might not scan.
 - Signed in: save codes with labels, edit or delete them, star one as your
-  default, set a display name and a default style.
-- Download all your data as JSON, or delete your account and everything in it.
+  default, set a display name and a default style and PNG size.
+- Share a code with a link: the person you send it to sees that one code and
+  the address it opens, without signing in. Stop sharing and the link dies.
+- Filter your saved codes by label or address.
+- Download all your data as JSON, restore from that file later, or delete your
+  account and everything in it.
 - Installable PWA: share a page to it from your phone's share sheet and the
   code is ready.
 
@@ -40,7 +44,7 @@ other people's data:
   release gate.
 - [Threat model](docs/security/threat-model.md): assets, attackers, trust
   boundaries and seventeen threats, each with a test.
-- `tests/security/run.mjs`: 70 automated attacks on a running copy, run on
+- `tests/security/run.mjs`: 110 automated attacks on a running copy, run on
   every push.
 
 Found a problem? See [SECURITY.md](SECURITY.md).

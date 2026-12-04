@@ -1,5 +1,5 @@
 // One client for every /api call: same-origin, JSON, errors as ApiError.
-import type { AuthConfig, MePayload, Profile, SavedCode } from "../shared/types";
+import type { AuthConfig, ImportResult, MePayload, Profile, SavedCode, SharedCodeView } from "../shared/types";
 
 export class ApiError extends Error {
   constructor(
@@ -30,7 +30,11 @@ export const client = {
   addCode: (label: string, url: string) => api<SavedCode>("/codes", { method: "POST", json: { label, url } }),
   editCode: (id: string, patch: { label?: string; url?: string }) => api<SavedCode>(`/codes/${encodeURIComponent(id)}`, { method: "PUT", json: patch }),
   deleteCode: (id: string) => api<{ ok: true }>(`/codes/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  shareCode: (id: string, showName: boolean) => api<SavedCode>(`/codes/${encodeURIComponent(id)}/share`, { method: "PUT", json: { showName } }),
+  unshareCode: (id: string) => api<SavedCode>(`/codes/${encodeURIComponent(id)}/share`, { method: "DELETE" }),
+  sharedCode: (slug: string) => api<SharedCodeView>(`/share/${encodeURIComponent(slug)}`),
   saveProfile: (patch: Partial<Profile>) => api<Profile>("/me/profile", { method: "PUT", json: patch }),
+  importData: (data: unknown) => api<ImportResult>("/me/import", { method: "POST", json: data }),
   deleteAccount: () => api<{ ok: true }>("/me", { method: "DELETE", json: { confirm: "DELETE" } }),
   signInGoogle: async () => {
     const r = await api<{ url?: string }>("/auth/sign-in/social", { method: "POST", json: { provider: "google", callbackURL: "/" } });

@@ -64,11 +64,16 @@ describe("text fields", () => {
 
 describe("parseStyle", () => {
   it("defaults when absent", () => {
-    expect(parseStyle(undefined)).toEqual({ ok: true, value: { fg: "#000000", bg: "#ffffff", ecc: "M", logo: false } });
+    // The bulb is on by default, so error correction defaults to H.
+    expect(parseStyle(undefined)).toEqual({ ok: true, value: { fg: "#000000", bg: "#ffffff", ecc: "H", logo: true, size: 1024 } });
   });
   it("drops unknown keys (no mass assignment)", () => {
     const r = parseStyle({ fg: "#112233", bg: "#FFFFFF", ecc: "Q", logo: false, userId: "someone-else" });
-    expect(r).toEqual({ ok: true, value: { fg: "#112233", bg: "#ffffff", ecc: "Q", logo: false } });
+    expect(r).toEqual({ ok: true, value: { fg: "#112233", bg: "#ffffff", ecc: "Q", logo: false, size: 1024 } });
+  });
+  it("keeps a chosen PNG size, and defaults it for styles saved before size existed", () => {
+    expect(parseStyle({ size: 2048 })).toMatchObject({ ok: true, value: { size: 2048 } });
+    expect(parseStyle({ fg: "#000000", bg: "#ffffff", ecc: "M", logo: false })).toMatchObject({ ok: true, value: { size: 1024, logo: false } });
   });
   it("forces H error correction with a centre logo", () => {
     expect(parseStyle({ ecc: "L", logo: true })).toMatchObject({ ok: true, value: { ecc: "H", logo: true } });
@@ -78,17 +83,19 @@ describe("parseStyle", () => {
     expect(ok(parseStyle({ ecc: "X" }))).toBe(false);
     expect(ok(parseStyle({ logo: "yes" }))).toBe(false);
     expect(ok(parseStyle([1]))).toBe(false);
+    expect(ok(parseStyle({ size: 99999 }))).toBe(false);
+    expect(ok(parseStyle({ size: "1024" }))).toBe(false);
   });
 });
 
 describe("scan warnings", () => {
   it("black on white is fine", () => {
     expect(contrast("#000000", "#ffffff")).toBeCloseTo(21, 0);
-    expect(scanWarning({ fg: "#000000", bg: "#ffffff", ecc: "M", logo: false })).toBeNull();
+    expect(scanWarning({ fg: "#000000", bg: "#ffffff", ecc: "M", logo: false, size: 1024 })).toBeNull();
   });
   it("flags inverted and low-contrast colours", () => {
-    expect(scanWarning({ fg: "#ffffff", bg: "#000000", ecc: "M", logo: false })).toMatch(/Swap/);
-    expect(scanWarning({ fg: "#777777", bg: "#888888", ecc: "M", logo: false })).toMatch(/contrast/);
+    expect(scanWarning({ fg: "#ffffff", bg: "#000000", ecc: "M", logo: false, size: 1024 })).toMatch(/Swap/);
+    expect(scanWarning({ fg: "#777777", bg: "#888888", ecc: "M", logo: false, size: 1024 })).toMatch(/contrast/);
   });
 });
 

@@ -35,13 +35,14 @@ describe("deploy configuration", () => {
   });
   it("rate limiters exist in both environments with separate namespaces", () => {
     const ids = [...wrangler.ratelimits, ...prod.ratelimits].map((r: { namespace_id: string }) => r.namespace_id);
-    expect(prod.ratelimits.map((r: { name: string }) => r.name).sort()).toEqual(["RL_AUTH", "RL_WRITE"]);
+    expect(prod.ratelimits.map((r: { name: string }) => r.name).sort()).toEqual(["RL_AUTH", "RL_PUBLIC", "RL_WRITE"]);
+    expect(wrangler.ratelimits.map((r: { name: string }) => r.name).sort()).toEqual(["RL_AUTH", "RL_PUBLIC", "RL_WRITE"]);
     expect(new Set(ids).size).toBe(ids.length);
   });
-  it("only the API and robots.txt run the Worker; everything else is static", () => {
+  it("only the API, robots.txt and shared-code pages run the Worker; everything else is static", () => {
     // Dev: the Worker fronts everything (to stamp noindex). Production: assets skip it.
     expect(wrangler.assets.run_worker_first).toBe(true);
-    expect(wrangler.env.production.assets.run_worker_first).toEqual(["/api/*", "/robots.txt"]);
+    expect(wrangler.env.production.assets.run_worker_first).toEqual(["/api/*", "/robots.txt", "/s/*"]);
     expect(wrangler.env.production.assets.directory).toBe(wrangler.assets.directory);
   });
 });

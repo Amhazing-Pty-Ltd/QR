@@ -53,6 +53,12 @@ ff, cut or bump versions unasked. No pull requests.
 - **Demo sign-in never reaches production.** It needs `DEMO_LOGINS=1` and a
   non-production `ENVIRONMENT`; `tests/policy.test.ts` fails if the
   production config gains either.
+- **A share slug is a credential.** 144 random bits, one identical 404 for
+  unknown, malformed and revoked, `noindex` and `no-store`, and the view is a
+  hand-built object (`sharedView` in `worker/data.ts`). A new field on the
+  shared page needs a T18 check that it carries nothing more.
+- **A restore only adds.** It never takes ids, owners or share links from the
+  file. Anything new in the export format must be decided for the restore too.
 - **The service worker never caches `/api`** (`navigateFallbackDenylist` and
   no runtime caching). The e2e drive checks the cache.
 
@@ -64,7 +70,7 @@ cp .dev.vars.example .dev.vars          # once (the session hook does this)
 npm run db:local                        # migrations to local D1
 npm run build && npm run serve          # Worker + SPA on http://localhost:8787
 npm run lint && npm test                # tsc -b; vitest + voice gate
-npm run test:security                   # 70 checks, needs the server running
+npm run test:security                   # 110 checks, needs the server running
 node tests/security/run.mjs https://qr-dev.amhazing.com   # same suite, deployed (DB checks skip)
 npm run e2e                             # Playwright drive; screenshots in e2e/shots/
 ```
@@ -86,7 +92,7 @@ it).
 ## Migrations
 
 `migrations/` via `npx wrangler d1 migrations apply <db> --remote [--env production]`.
-Highest in the repo: **0002** (the number to claim from, not what remote has;
+Highest in the repo: **0003** (the number to claim from, not what remote has;
 `wrangler d1 migrations list <db> --remote` is the only authority). 0001 was
 written from `getAuthTables()` of better-auth 1.7.28 by
 `scripts/auth-schema.mjs`: regenerate and diff on any Better Auth upgrade.
@@ -140,6 +146,16 @@ plain, no exclamation marks.
   T17 reads only the `User-agent: *` rules (`rulesForAllCrawlers`); a
   whole-file search fails a correct production file and passes a broken dev
   one.
+- **`fetch` resolves `..` before it sends.** A traversal probe written as
+  `/api/share/../../api/me` tested `/api/me`. Encode the slashes (`%2F`) to
+  reach the route under test.
+- **Locally, check production-only behaviour with a second server**:
+  `npx wrangler dev --port 8790 --local-upstream localhost:8790 --var
+  ENVIRONMENT:production --var APP_URL:http://localhost:8790`, then
+  `node tests/security/run.mjs http://localhost:8790`. `APP_URL` must match
+  the port or every POST hits the Origin check first.
+- **Mantine's Select dropdown races the accordion opening** in the e2e drive.
+  Pick an option with the keyboard (ArrowDown, Enter), not a click.
 - **A new Worker's first deploy can carry its secrets**:
   `npx wrangler deploy --env production --secrets-file <json>` (a private
   scratch file, deleted after). `wrangler secret put` refuses a Worker that

@@ -1,7 +1,8 @@
 import { Hono } from "hono";
-import { DEMO_ACCOUNT_TTL_HOURS, DEMO_EMAIL_DOMAIN } from "../shared/limits";
+import { DEMO_ACCOUNT_TTL_HOURS, DEMO_EMAIL_DOMAIN, SHARE_SLUG_PATTERN } from "../shared/limits";
 import type { AuthConfig } from "../shared/types";
 import { AUTH_HTTP_ALLOWLIST, createAuth, demoEnabled, googleEnabled } from "./auth";
+import { sharedView } from "./data";
 import type { Env } from "./env";
 import { clientIp, HttpError, newId, rateLimit, type Vars } from "./lib";
 import { codes } from "./routes/codes";
@@ -28,7 +29,9 @@ app.use("*", async (c, next) => {
   h.set("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
   h.set("cross-origin-resource-policy", "same-origin");
   if (c.env.APP_URL.startsWith("https://")) h.set("strict-transport-security", "max-age=31536000");
-  if (c.env.ENVIRONMENT !== "production") h.set("x-robots-tag", "noindex, nofollow");
+  // Off production, nothing is indexed. In production the share API is still
+  // kept out: a shared code is for the people sent the link, not for search.
+  if (c.env.ENVIRONMENT !== "production" || c.req.path.startsWith("/api/share/")) h.set("x-robots-tag", "noindex, nofollow");
 });
 
 // ------------------------------------------------------------ cross-site request forgery
@@ -95,6 +98,20 @@ app.post("/api/demo-login", async (c) => {
   return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json", "set-cookie": res.headers.get("set-cookie") ?? "" } });
 });
 
+/**
+ * A shared code, for anyone holding the link. The slug is the credential:
+ * malformed, unknown and revoked all answer the same 404, and the shape is
+ * checked before the database is asked anything. Rate-limited per address so
+ * guessing at slugs is slow as well as hopeless (144 bits).
+ */
+app.get("/api/share/:slug", async (c) => {
+  await rateLimit(c.env.RL_PUBLIC, `ip:${clientIp(c)}`);
+  const slug = c.req.param("slug");
+  const view = SHARE_SLUG_PATTERN.test(slug) ? await sharedView(c.env.DB, slug) : null;
+  if (!view) throw new HttpError(404, "Not found.");
+  return c.json(view);
+});
+
 // ------------------------------------------------------------ signed in
 
 app.use("/api/*", async (c, next) => {
@@ -117,9 +134,9 @@ export default {
     const { pathname } = new URL(req.url);
     if (pathname.startsWith("/api/") || pathname === "/robots.txt") return app.fetch(req, env, ctx);
     const res = await env.ASSETS.fetch(req);
-    // Production never reaches here for assets (see wrangler.jsonc). Off
-    // production, keep every page out of search indexes.
-    if (env.ENVIRONMENT === "production") return res;
+    // In production only /s/* reaches here (see wrangler.jsonc run_worker_first):
+    // shared-code pages stay out of search. Off production, every page does.
+    if (env.ENVIRONMENT === "production" && !pathname.startsWith("/s/")) return res;
     const out = new Response(res.body, res);
     out.headers.set("x-robots-tag", "noindex, nofollow");
     return out;
