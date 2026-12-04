@@ -1,0 +1,9 @@
+# Copy to .dev.vars for local review. Never commit .dev.vars.
+APP_URL=http://localhost:8787
+ENVIRONMENT=local
+DEMO_LOGINS=1
+BETTER_AUTH_SECRET=local-dev-secret-change-me-0123456789abcdef
+# Google sign-in switches on when both are set (local callback:
+# http://localhost:8787/api/auth/callback/google).
+# GOOGLE_CLIENT_ID=
+# GOOGLE_CLIENT_SECRET=

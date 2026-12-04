@@ -1,0 +1,15 @@
+# Security block (house standard): never commit credentials
+client_secret_*.json
+service-account-*.json
+*.pem
+.env
+*.env
+.dev.vars*
+!.dev.vars.example
+
+node_modules/
+dist/
+dev-dist/
+.wrangler/
+e2e/shots/
+*.tsbuildinfo

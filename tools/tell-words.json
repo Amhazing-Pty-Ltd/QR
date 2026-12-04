@@ -1,0 +1,150 @@
+{
+  "$comment": "Master AI-tell list for skills/humanize/voice-check.mjs. Single home: md-claude. Projects copy this file verbatim next to their copy of the checker; project-specific exceptions go in that project's voice-check.config.json, never in a forked copy of this file. Regexes are JavaScript source strings, matched case-insensitively unless an entry sets \"case\": true. Evidence grades: A = corpus/study data, B = curated authoritative list (Wikipedia WP:AISIGNS, a widely used humanizer repo), C = blog/anecdote, H = our own repos (a tic found in our own published or committed prose). Ungraded folklore is deliberately NOT here: see the 'rejected' list.",
+  "version": "2026.10.16",
+  "updated": "2026-10-16",
+
+  "sources": {
+    "wp-aisigns": "https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing",
+    "abraham": "https://github.com/louisabraham/load-bearing (461,121 GitHub PR descriptions; the rising Claude-era cluster's top word is load-bearing, 39x over-represented)",
+    "kobak": "https://arxiv.org/abs/2406.07016 (Kobak et al., Science Advances 2025: excess vocabulary in 2024 PubMed abstracts)",
+    "antislop": "https://arxiv.org/abs/2510.15061 (Antislop: over-represented words/phrases in open-weight model fiction; not-X-but-Y patterns)",
+    "slop-forensics": "https://github.com/sam-paech/slop-forensics",
+    "blader": "https://github.com/blader/humanizer",
+    "pangram": "https://www.pangram.com/blog/pangram-ai-phrases",
+    "freeburg": "https://arxiv.org/abs/2603.27006 (em-dash persistence under suppression instructions)",
+    "craai": "https://craai.substack.com/p/confluence-for-81626 (Claude Opus 4.8/5 tic list, anecdotal)",
+    "explainx": "https://explainx.ai/blog/claude-opus-5-load-bearing-claudisms-writing-tells-2026 (anecdotal, cites HN and r/ClaudeAI)",
+    "claude-code-3382": "https://github.com/anthropics/claude-code/issues/3382 (You're absolutely right)",
+    "botherders": "www-botherders.com first content build, 20260815 (CLAUDE.md, Website content & voice)",
+    "md-claude-grep": "md-claude's own knowledge/log.md and tools/drive-export/build.py, 20261016"
+  },
+
+  "profiles": {
+    "$comment": "Budgets are per 1000 words. Each metric is [budget, level]; level 'fail' exits non-zero, 'warn' reports only (--strict makes warns fail). null = not checked in that profile. 'sentence-cv' is a MINIMUM (coefficient of variation of sentence length); 'kicker', 'openers' and 'title-case' are shares (0-1), not rates. Rhythm metrics start at 'warn' until they have been calibrated against Harry's own prose.",
+    "web": {
+      "families": { "claude": [0.5, "fail"], "sincerity": [0.5, "fail"], "gpt": [1.0, "fail"], "promo": [0.6, "fail"], "signpost": [0.3, "fail"], "attribution": [0.2, "fail"], "fiction": [0.5, "warn"] },
+      "metrics": { "dash": [1.0, "fail"], "semicolon": [1.0, "fail"], "not-x-but-y": [0.6, "fail"], "appositive": [0.4, "fail"], "participle": [0.5, "fail"], "fragment": [12, "warn"], "kicker": [0.3, "warn"], "bold-lead": [4, "warn"], "title-case": [0.2, "warn"], "openers": [0.15, "warn"], "sentence-cv": [0.4, "warn"], "fixation": [3.0, "warn"] }
+    },
+    "business": {
+      "families": { "claude": [0.5, "fail"], "sincerity": [0.5, "fail"], "gpt": [0.8, "fail"], "promo": [0.5, "fail"], "signpost": [0.3, "fail"], "attribution": [0.2, "fail"], "fiction": null },
+      "metrics": { "dash": [1.0, "fail"], "semicolon": [1.5, "warn"], "not-x-but-y": [0.5, "fail"], "appositive": [0.4, "fail"], "participle": [0.5, "fail"], "fragment": [10, "warn"], "kicker": [0.3, "warn"], "bold-lead": [8, "warn"], "title-case": null, "openers": [0.15, "warn"], "sentence-cv": [0.4, "warn"], "fixation": [3.0, "warn"] }
+    },
+    "fiction": {
+      "families": { "claude": [0.5, "fail"], "sincerity": [1.0, "warn"], "gpt": [1.0, "fail"], "promo": [0.5, "warn"], "signpost": [0.5, "warn"], "attribution": [0.3, "warn"], "fiction": [1.0, "fail"] },
+      "metrics": { "dash": [3.0, "warn"], "semicolon": [4.0, "warn"], "not-x-but-y": [0.6, "fail"], "appositive": [0.6, "warn"], "participle": [0.8, "warn"], "fragment": [30, "warn"], "kicker": [0.4, "warn"], "bold-lead": null, "title-case": null, "openers": [0.2, "warn"], "sentence-cv": [0.45, "warn"], "fixation": [3.0, "warn"] }
+    }
+  },
+
+  "families": {
+    "claude": "Tics associated with Claude-era output (2025-26).",
+    "sincerity": "Transparency/sincerity signalling (genuinely, honestly). High false-positive risk: budget only.",
+    "gpt": "GPT-era excess vocabulary (Kobak, WP:AISIGNS).",
+    "promo": "Brochure and significance-inflation language. Matters most on websites.",
+    "signpost": "Essay connective tissue (additionally, importantly).",
+    "attribution": "Vague authority (experts argue, studies show).",
+    "fiction": "Over-represented fiction-generation words and phrases (Antislop). General-LLM tells, not Claude-specific."
+  },
+
+  "banned": [
+    { "term": "load-bearing (figurative)", "re": "\\bload[- ]bearing\\b(?!\\s+(?:wall|walls|beam|beams|column|columns|pillar|pillars|structure|structures|capacity|element|elements|member|members|brick|bricks|frame|frames|post|posts|timber))", "why": "The best-evidenced Claude tell (39x in the Claude-era PR cluster). Literal building uses are excluded by the lookahead.", "evidence": "A", "src": ["abraham", "md-claude-grep"] },
+    { "term": "delve", "re": "\\bdelv(?:e|es|ing|ed)\\b", "why": "28x excess in 2024 abstracts; the canonical GPT tell.", "evidence": "A", "src": ["kobak"] },
+    { "term": "tapestry", "re": "\\btapestr(?:y|ies)\\b", "why": "Figurative tapestry. A real tapestry in fiction goes in the project allowlist.", "evidence": "B", "src": ["wp-aisigns", "pangram"], "profiles": ["web", "business"] },
+    { "term": "testament to", "re": "\\b(?:a |is a |stands as a )?testament to\\b", "why": "Significance inflation.", "evidence": "B", "src": ["wp-aisigns"] },
+    { "term": "cannot be overstated", "re": "\\bcan(?:not|'t|’t) be overstated\\b", "why": "Significance inflation.", "evidence": "B", "src": ["blader"] },
+    { "term": "it's worth noting", "re": "\\bit(?:'|’)?s worth (?:noting|mentioning|stating|pointing out)\\b|\\bit is worth (?:noting|mentioning)\\b", "why": "Signpost filler.", "evidence": "B", "src": ["blader"] },
+    { "term": "worth stating plainly", "re": "\\bworth stating plainly\\b", "why": "Claude Opus 5 tic.", "evidence": "C", "src": ["explainx", "craai"] },
+    { "term": "in today's ... world/landscape", "re": "\\bin today(?:'|’)s (?:fast-paced |rapidly |ever-|digital |modern |complex )?\\w*\\s*(?:world|landscape|age|era|environment)\\b", "why": "Generic scene-setting opener.", "evidence": "B", "src": ["wp-aisigns"] },
+    { "term": "evolving landscape", "re": "\\b(?:ever-)?(?:evolving|changing|shifting) landscape\\b", "why": "Abstract landscape.", "evidence": "B", "src": ["wp-aisigns"] },
+    { "term": "in the realm of", "re": "\\bin the realm of\\b", "why": "Abstract realm.", "evidence": "B", "src": ["blader"], "profiles": ["web", "business"] },
+    { "term": "a myriad of", "re": "\\ba myriad of\\b", "why": "Myriad as a noun phrase filler.", "evidence": "B", "src": ["blader"] },
+    { "term": "navigate the complex/evolving", "re": "\\bnavigat(?:e|es|ing) the (?:complex|complexities|evolving|changing|shifting|intricacies)\\b", "why": "Abstract navigation.", "evidence": "B", "src": ["blader"] },
+    { "term": "pivotal moment / pivotal role", "re": "\\bpivotal (?:moment|role|turning point)\\b", "why": "Significance inflation.", "evidence": "A", "src": ["kobak", "wp-aisigns"] },
+    { "term": "indelible mark", "re": "\\bindelible mark\\b", "why": "Significance inflation.", "evidence": "B", "src": ["wp-aisigns"] },
+    { "term": "seamless(ly)", "re": "\\bseamless(?:ly)?\\b", "why": "Brochure adjective; also named in the Claude-era cluster.", "evidence": "B", "src": ["botherders", "abraham"], "profiles": ["web", "business"] },
+    { "term": "moreover / furthermore", "re": "\\b(?:moreover|furthermore)\\b", "why": "Essay connectives. Allowed in fiction, where a period narrator may use them.", "evidence": "B", "src": ["blader", "botherders"], "profiles": ["web", "business"] },
+    { "term": "chatbot residue", "re": "\\b(?:I hope this helps|let me know if you(?:'d| would)? (?:like|need|want)|you(?:'|’)re absolutely right|great question|certainly!|as an AI(?: language model)?|here(?:'|’)s a (?:revised|rewritten|polished) version|I(?:'|’)d be happy to)\\b", "why": "Assistant voice leaking into published text.", "evidence": "B", "src": ["wp-aisigns", "claude-code-3382"] },
+    { "term": "knowledge-cutoff disclaimer", "re": "\\b(?:as of my (?:last )?(?:knowledge )?(?:update|cutoff)|my training data)\\b", "why": "Assistant voice.", "evidence": "B", "src": ["wp-aisigns"] },
+    { "term": "citation artefact", "re": "oaicite|contentReference|turn\\d+search\\d+|utm_source=chatgpt\\.com|\\[cite:\\s*\\d+\\]", "why": "Copied tool output. Zero tolerance.", "evidence": "B", "src": ["wp-aisigns"] },
+    { "term": "placeholder", "re": "\\[(?:insert|your|add) [^\\]]{1,40}\\]", "why": "Unfilled template slot.", "evidence": "B", "src": ["wp-aisigns"] }
+  ],
+
+  "budgeted": [
+    { "term": "quietly", "family": "claude", "re": "\\bquietly\\b", "evidence": "A", "src": ["abraham", "wp-aisigns", "blader"] },
+    { "term": "seam(s) (figurative)", "family": "claude", "re": "\\bseams?\\b", "evidence": "C", "src": ["abraham"] },
+    { "term": "latent", "family": "claude", "re": "\\blatent\\b", "evidence": "C", "src": ["abraham"] },
+    { "term": "key insight", "family": "claude", "re": "\\bkey insight\\b", "evidence": "C", "src": ["craai"] },
+    { "term": "the trap (is)", "family": "claude", "re": "\\bthe trap (?:is|here)\\b", "evidence": "C", "src": ["craai"] },
+    { "term": "here's the thing", "family": "claude", "re": "\\bhere(?:'|’)s the thing\\b", "evidence": "C", "src": ["craai"] },
+    { "term": "full stop (as emphasis)", "family": "claude", "re": "\\bfull stop[.!]", "evidence": "C", "src": ["explainx"] },
+    { "term": "carry the argument / weight", "family": "claude", "re": "\\bcarr(?:y|ies|ying) (?:the|its|that) (?:argument|weight)\\b", "evidence": "C", "src": ["craai"] },
+    { "term": "the X matters more", "family": "claude", "re": "\\b(?:what|this|that) matters more\\b", "evidence": "C", "src": ["craai"] },
+
+    { "term": "genuinely", "family": "sincerity", "re": "\\bgenuine(?:ly)?\\b", "evidence": "C", "src": ["craai"] },
+    { "term": "honestly", "family": "sincerity", "re": "\\b(?:honestly|to be honest|in all honesty)\\b", "evidence": "C", "src": ["craai"] },
+
+    { "term": "underscore(s)", "family": "gpt", "re": "\\bunderscor(?:e|es|ed|ing)\\b", "evidence": "A", "src": ["kobak"] },
+    { "term": "showcase", "family": "gpt", "re": "\\bshowcas(?:e|es|ed|ing)\\b", "evidence": "A", "src": ["kobak"] },
+    { "term": "intricate", "family": "gpt", "re": "\\bintricat(?:e|ely|acies)\\b", "evidence": "A", "src": ["kobak"] },
+    { "term": "notably", "family": "gpt", "re": "\\bnotably\\b", "evidence": "A", "src": ["kobak"] },
+    { "term": "meticulous", "family": "gpt", "re": "\\bmeticulous(?:ly)?\\b", "evidence": "A", "src": ["kobak"] },
+    { "term": "garner", "family": "gpt", "re": "\\bgarner(?:s|ed|ing)?\\b", "evidence": "A", "src": ["kobak"] },
+    { "term": "bolster", "family": "gpt", "re": "\\bbolster(?:s|ed|ing)?\\b", "evidence": "A", "src": ["kobak"] },
+    { "term": "boasts (= has)", "family": "gpt", "re": "\\bboasts\\b", "evidence": "B", "src": ["wp-aisigns"] },
+    { "term": "multifaceted", "family": "gpt", "re": "\\bmulti-?faceted\\b", "evidence": "B", "src": ["wp-aisigns"] },
+    { "term": "foster", "family": "gpt", "re": "\\bfoster(?:s|ed|ing)\\b(?! (?:care|child|children|parent|parents|home|family|kid|kids))", "evidence": "B", "src": ["wp-aisigns"] },
+    { "term": "interplay", "family": "gpt", "re": "\\binterplay\\b", "evidence": "B", "src": ["blader", "pangram"] },
+    { "term": "plays a crucial/key/vital role", "family": "gpt", "re": "\\bplay(?:s|ed|ing)? an? (?:crucial|key|vital|critical|significant|central|important) role\\b", "evidence": "B", "src": ["blader"] },
+    { "term": "crucial", "family": "gpt", "re": "\\bcrucial(?:ly)?\\b", "evidence": "B", "src": ["blader"] },
+    { "term": "at its core", "family": "gpt", "re": "\\bat (?:its|their|the) (?:core|heart)\\b", "evidence": "B", "src": ["blader"] },
+    { "term": "deep dive / dive into", "family": "gpt", "re": "\\b(?:deep[- ]dive|dives? into|diving into)\\b", "evidence": "B", "src": ["blader"] },
+    { "term": "nuanced", "family": "gpt", "re": "\\bnuanced\\b", "evidence": "C", "src": ["craai"] },
+    { "term": "robust", "family": "gpt", "re": "\\brobust(?:ly|ness)?\\b", "evidence": "B", "src": ["blader"] },
+    { "term": "leverage (verb)", "family": "gpt", "re": "\\bleverag(?:e|es|ed|ing)\\b", "evidence": "B", "src": ["blader"] },
+    { "term": "align(s) with", "family": "gpt", "re": "\\balign(?:s|ed|ing)? with\\b", "evidence": "B", "src": ["wp-aisigns"] },
+    { "term": "enhance", "family": "gpt", "re": "\\benhanc(?:e|es|ed|ing)\\b", "evidence": "B", "src": ["wp-aisigns"] },
+    { "term": "a complex/intricate web/dance", "family": "gpt", "re": "\\ban? (?:complex|intricate|delicate) (?:web|dance|interplay|balance)\\b", "evidence": "B", "src": ["pangram"] },
+    { "term": "blurring the line(s)", "family": "gpt", "re": "\\bblur(?:s|red|ring)? the lines?\\b", "evidence": "B", "src": ["pangram"] },
+
+    { "term": "nestled", "family": "promo", "re": "\\bnestled\\b", "evidence": "B", "src": ["wp-aisigns"] },
+    { "term": "in the heart of", "family": "promo", "re": "\\bin the (?:very )?heart of\\b", "evidence": "B", "src": ["wp-aisigns"] },
+    { "term": "renowned", "family": "promo", "re": "\\b(?:world-)?renowned\\b", "evidence": "B", "src": ["wp-aisigns"] },
+    { "term": "groundbreaking", "family": "promo", "re": "\\bground-?breaking\\b", "evidence": "B", "src": ["wp-aisigns"] },
+    { "term": "vibrant", "family": "promo", "re": "\\bvibrant\\b", "evidence": "A", "src": ["kobak", "wp-aisigns"] },
+    { "term": "breathtaking / bustling", "family": "promo", "re": "\\b(?:breathtaking|bustling)\\b", "evidence": "B", "src": ["blader"] },
+    { "term": "diverse array / rich heritage", "family": "promo", "re": "\\b(?:diverse array|rich (?:history|heritage|tradition|tapestry|cultural))\\b", "evidence": "B", "src": ["wp-aisigns"] },
+    { "term": "commitment to", "family": "promo", "re": "\\b(?:unwavering |steadfast )?commitment to\\b", "evidence": "B", "src": ["wp-aisigns"] },
+    { "term": "deeply rooted", "family": "promo", "re": "\\bdeeply rooted\\b", "evidence": "B", "src": ["wp-aisigns"] },
+    { "term": "setting the stage", "family": "promo", "re": "\\bset(?:s|ting)? the stage for\\b", "evidence": "B", "src": ["wp-aisigns"] },
+    { "term": "stands/serves as (copula avoidance)", "family": "promo", "re": "\\b(?:stands|serves|functions|acts) as (?:a|an|the)\\b", "evidence": "B", "src": ["wp-aisigns", "blader"] },
+    { "term": "enduring legacy", "family": "promo", "re": "\\benduring (?:legacy|appeal|impact|influence)\\b", "evidence": "A", "src": ["kobak"] },
+
+    { "term": "additionally", "family": "signpost", "re": "\\badditionally\\b", "evidence": "B", "src": ["blader"] },
+    { "term": "importantly", "family": "signpost", "re": "\\b(?:more |most )?importantly\\b", "evidence": "B", "src": ["blader"] },
+    { "term": "in conclusion / in summary", "family": "signpost", "re": "\\bin (?:conclusion|summary)\\b", "evidence": "B", "src": ["blader"] },
+    { "term": "it is important to note", "family": "signpost", "re": "\\bit is (?:important|crucial|essential) to (?:note|remember|understand)\\b", "evidence": "B", "src": ["blader"] },
+
+    { "term": "experts argue / studies show", "family": "attribution", "re": "\\b(?:experts|observers|critics|analysts|researchers) (?:argue|say|agree|suggest|note|have (?:noted|cited|argued))\\b|\\bstudies (?:show|suggest|have shown)\\b|\\bmany (?:believe|argue)\\b|\\bindustry reports\\b", "evidence": "B", "src": ["wp-aisigns"] },
+
+    { "term": "Elara / Kael", "family": "fiction", "re": "\\b(?:Elara|Kael)\\b", "case": true, "evidence": "A", "src": ["antislop"] },
+    { "term": "flickered / shimmered", "family": "fiction", "re": "\\b(?:flicker(?:ed|ing)|shimmer(?:ed|ing))\\b", "evidence": "A", "src": ["antislop"] },
+    { "term": "unsettlingly", "family": "fiction", "re": "\\bunsettlingly\\b", "evidence": "A", "src": ["antislop"] },
+    { "term": "voice barely (above) a whisper", "family": "fiction", "re": "\\bbarely (?:above )?a whisper\\b", "evidence": "A", "src": ["antislop"] },
+    { "term": "voice low", "family": "fiction", "re": "\\b(?:said|says|voice),? (?:her |his |their )?voice low\\b", "evidence": "A", "src": ["antislop"] },
+    { "term": "air thick with", "family": "fiction", "re": "\\bair (?:was |hung |grew )?thick with\\b", "evidence": "A", "src": ["antislop"] },
+    { "term": "took a deep breath", "family": "fiction", "re": "\\b(?:took|takes|taking) a deep breath\\b", "evidence": "A", "src": ["antislop"] },
+    { "term": "smile playing on lips", "family": "fiction", "re": "\\bsmile play(?:ed|ing|s)? (?:on|at|across)\\b", "evidence": "A", "src": ["antislop"] },
+    { "term": "heart hammered/pounded", "family": "fiction", "re": "\\bheart (?:hammer(?:ed|ing)|pound(?:ed|ing)|thudd(?:ed|ing)) (?:against|in)\\b", "evidence": "A", "src": ["antislop"] },
+    { "term": "eyes never leaving", "family": "fiction", "re": "\\beyes never leaving\\b", "evidence": "A", "src": ["antislop"] },
+    { "term": "a profound sense of", "family": "fiction", "re": "\\ba (?:profound|deep) sense of\\b", "evidence": "A", "src": ["antislop"] },
+    { "term": "voice trembling", "family": "fiction", "re": "\\bvoice trembl(?:ed|ing)\\b", "evidence": "A", "src": ["antislop"] },
+    { "term": "smelled of ozone", "family": "fiction", "re": "\\b(?:smell(?:ed|s)?|scent|tang) of ozone\\b", "evidence": "C", "src": ["antislop"] }
+  ],
+
+  "rejected": [
+    { "term": "doing a lot of work / the heavy lifting", "why": "No source ties it to any model. Re-add only with evidence from our own corpus (voice-check.mjs --mine)." },
+    { "term": "the real question / the uncomfortable truth / worth sitting with / lands / sharp / clean / shape of / texture / earned", "why": "Folklore. No source found 20261016." },
+    { "term": "shivers down the spine / eyes sparkling", "why": "Folklore. Not in any measured list." },
+    { "term": "challenge, clearer, dependable, echoed, matters, practical, prioritize, steady, universally", "why": "WP:AISIGNS lists these for mid-2026 GPT output, but they are everyday words: false-positive risk too high to budget. Watch only." },
+    { "term": "curly quotes", "why": "Weak evidence either way, and Australian typesetting uses them legitimately." }
+  ]
+}

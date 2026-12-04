@@ -1,0 +1,39 @@
+# Every push to dev or main: types, unit and policy tests (incl. the voice
+# gate), build, then the security suite against a local Worker + D1.
+# Least privilege: this workflow can read the repo and nothing else.
+name: CI
+on:
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - name: Security suite against a local Worker
+        run: |
+          cp .dev.vars.example .dev.vars
+          npm run db:local
+          npm run serve > wrangler.log 2>&1 &
+          for i in $(seq 1 90); do curl -sf -o /dev/null http://localhost:8787/ && break; sleep 1; done
+          npm run test:security
+      - name: Worker log on failure
+        if: failure()
+        run: tail -n 100 wrangler.log || true

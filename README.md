@@ -1,0 +1,84 @@
+# QR
+
+Type a web address, get a QR code. Sign in with Google to save the codes you
+use often, give each one a label, and pick a default that opens with the app.
+It installs as an app on a phone or computer, works offline, and accepts pages
+shared to it from the browser.
+
+Live at <https://qr.amhazing.com>. Made by Amhazing Pty Ltd and released as
+open source under the GPL-3.0.
+
+## What it does
+
+- Makes a QR code from any http or https address, on your device. Shows the
+  exact address under the code so you know what it opens.
+- Downloads as PNG (choose the size) or SVG, and copies or shares the image.
+- Colours, error-correction level, and an optional Amhazing bulb in the
+  centre. Warns you if the colours might not scan.
+- Signed in: save codes with labels, edit or delete them, star one as your
+  default, set a display name and a default style.
+- Download all your data as JSON, or delete your account and everything in it.
+- Installable PWA: share a page to it from your phone's share sheet and the
+  code is ready.
+
+## Privacy
+
+QR keeps your name and email address (from Google), your display name, your
+saved codes and your colour choices. It does not keep a password, your Google
+tokens, your profile photo, your IP address, or any address you only make a
+code for without saving. There are no analytics and no third-party scripts.
+Data is stored in Australia. The full statement is on the
+[privacy page](https://qr.amhazing.com/privacy).
+
+## Security
+
+This app doubles as a worked example of how we assess an app that holds
+other people's data:
+
+- [How we assess it](docs/security/assessment.md): what "safe" can and can't
+  mean, the controls mapped to OWASP ASVS 5.0, the residual risks and the
+  release gate.
+- [Threat model](docs/security/threat-model.md): assets, attackers, trust
+  boundaries and seventeen threats, each with a test.
+- `tests/security/run.mjs`: 68 automated attacks on a running copy, run on
+  every push.
+
+Found a problem? See [SECURITY.md](SECURITY.md).
+
+## Run it yourself
+
+Needs Node 22 or later.
+
+```bash
+npm install
+cp .dev.vars.example .dev.vars     # local settings, demo sign-in on
+npm run db:local                   # create the local database
+npm run build && npm run serve     # http://localhost:8787
+```
+
+Locally there's a **Try a demo account** button, so you don't need a Google
+client. Each demo sign-in makes a fresh, separate account that is deleted
+after 24 hours. To try Google sign-in, add `GOOGLE_CLIENT_ID` and
+`GOOGLE_CLIENT_SECRET` to `.dev.vars` with
+`http://localhost:8787/api/auth/callback/google` as an authorised redirect.
+
+## Tests
+
+| Command | What it checks |
+|---|---|
+| `npm run lint` | Type check of the app, Worker and shared code |
+| `npm test` | Unit tests (validation, QR output scans back, config policy) and the prose check |
+| `npm run test:security` | The security suite against `npm run serve` |
+| `npm run e2e` | A real browser drives the built app, including offline and dark mode |
+| `npm run audit:prod` | Known advisories in shipped dependencies |
+
+## How it's built
+
+React 19 and Mantine 9 for the app, a Hono Worker on Cloudflare for `/api`,
+Better Auth for Google sign-in, Cloudflare D1 for storage, and
+`vite-plugin-pwa` for the service worker. QR codes come from
+`qrcode-generator`, which has no dependencies of its own.
+
+## Licence
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).

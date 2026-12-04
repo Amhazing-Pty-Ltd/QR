@@ -1,0 +1,62 @@
+import { Anchor, List, Stack, Text, Title } from "@mantine/core";
+
+export function PrivacyPage() {
+  return (
+    <Stack maw={720} gap="sm">
+      <Title order={1}>Privacy</Title>
+      <Text>QR is a small, open-source app made by Amhazing Pty Ltd. This page says what it keeps about you and why. Last updated 4 December 2026.</Text>
+
+      <Title order={2} size="h3" mt="md">
+        Making a code keeps nothing
+      </Title>
+      <Text>
+        Codes are drawn in your browser. The address you type isn't sent to us unless you press Save. There are no analytics, advertising or tracking
+        scripts, and fonts are served from this site rather than Google's.
+      </Text>
+
+      <Title order={2} size="h3" mt="md">
+        If you sign in
+      </Title>
+      <Text>Signing in with Google lets you keep codes. We then hold:</Text>
+      <List spacing={4}>
+        <List.Item>your name and email address, as Google gives them to us;</List.Item>
+        <List.Item>a sign-in session, so you stay signed in for up to seven days;</List.Item>
+        <List.Item>your profile: a display name, your default code and your preferred colours;</List.Item>
+        <List.Item>the codes you save: a label and a web address for each.</List.Item>
+      </List>
+      <Text>
+        We don't keep your Google profile photo, Google's access tokens, or the IP address and browser of each sign-in. We ask Google only for your
+        name and email address, never for access to your Gmail, Drive or anything else.
+      </Text>
+      <Text>
+        A saved web address can be private in itself (a document's sharing link, say). Treat saving one here like saving a bookmark: only save what
+        you'd be happy for us to hold.
+      </Text>
+
+      <Title order={2} size="h3" mt="md">
+        Where it lives and who sees it
+      </Title>
+      <Text>
+        The data is stored with Cloudflare, which runs the app for us, in its Oceania region. Nobody else receives it. We don't sell it, share it or
+        use it for anything but running your account.
+      </Text>
+
+      <Title order={2} size="h3" mt="md">
+        Your choices
+      </Title>
+      <List spacing={4}>
+        <List.Item>Download everything we hold from your profile at any time.</List.Item>
+        <List.Item>Delete your account from your profile. Everything goes straight away, including every saved code.</List.Item>
+        <List.Item>Demo accounts on our test site are deleted automatically within a day.</List.Item>
+      </List>
+
+      <Title order={2} size="h3" mt="md">
+        Contact
+      </Title>
+      <Text>
+        Questions about your data: <Anchor href="https://amhazing.com/contact/">amhazing.com/contact</Anchor>. Security problems:{" "}
+        <Anchor href="https://github.com/Amhazing-Pty-Ltd/QR/security/advisories/new">report them privately on GitHub</Anchor>.
+      </Text>
+    </Stack>
+  );
+}

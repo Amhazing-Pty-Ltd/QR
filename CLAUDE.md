@@ -1,0 +1,125 @@
+# QR (qr.amhazing.com)
+
+A QR code generator PWA with Google sign-in, saved codes and a default code.
+Open source (GPL-3.0), and the worked example of how Amhazing assesses the
+security of an app that holds personal data: `docs/security/`.
+
+House conventions live in `Amhazing-Pty-Ltd/md-claude` (`CLAUDE.md` and
+`knowledge/`). This file covers what is specific to this repo.
+
+**This repository is public.** Nothing personal goes in it: no email
+addresses, no account ids, no `personal-voice` skill or profile, no secrets.
+D1 database ids and the dev hostname are in `wrangler.jsonc` by necessity;
+that's accepted, and the dev site is `noindex` and never linked.
+
+## Repo class and workflow
+
+App class: `dev` → dev site, `main` → production, **two environments**.
+
+| Env | Worker | Host | D1 (Oceania) |
+|---|---|---|---|
+| dev | `qr-amhazing-dev` | `qr-dev.amhazing.com` | `qr-amhazing-dev` |
+| production | `qr-amhazing` (`--env production`) | `qr.amhazing.com` | `qr-amhazing` |
+
+No CI deploy yet: deploys are manual, one plain command each, from a verified
+tree:
+
+```bash
+npm run build && npx wrangler deploy                       # dev site, from dev
+npm run build && npx wrangler deploy --env production      # production, from main after "ff"
+```
+
+Before any deploy: `git fetch origin dev && git merge-base --is-ancestor origin/dev HEAD`.
+Every ff opens with `npx wrangler d1 migrations list qr-amhazing --remote --env production`.
+After a deploy, check the footer build stamp and run the security suite
+against the deployed host (below).
+
+Land verified work on `dev`; Harry reviews the dev site and says "ff". Never
+ff, cut or bump versions unasked. No pull requests.
+
+## Ground rules
+
+- **Hold as little as possible.** Google tokens, avatar, session IP and user
+  agent are dropped by `databaseHooks` in `worker/auth.ts`. A new field that
+  stores personal data needs a reason in `docs/security/assessment.md`.
+- **Default-deny auth surface.** `AUTH_HTTP_ALLOWLIST` in `worker/auth.ts`
+  lists the only Better Auth routes reachable over HTTP. Adding one means a
+  new T2 check.
+- **Every query is scoped by the session's user id.** Not-yours answers the
+  same 404 as not-found.
+- **Every new route gets a T-block in `tests/security/run.mjs`**, and one
+  mutation proven against it (break the control, watch the suite fail, put it
+  back). Update `docs/security/threat-model.md` in the same commit.
+- **Demo sign-in never reaches production.** It needs `DEMO_LOGINS=1` and a
+  non-production `ENVIRONMENT`; `tests/policy.test.ts` fails if the
+  production config gains either.
+- **The service worker never caches `/api`** (`navigateFallbackDenylist` and
+  no runtime caching). The e2e drive checks the cache.
+
+## Commands
+
+```bash
+npm install
+cp .dev.vars.example .dev.vars          # once (the session hook does this)
+npm run db:local                        # migrations to local D1
+npm run build && npm run serve          # Worker + SPA on http://localhost:8787
+npm run lint && npm test                # tsc -b; vitest + voice gate
+npm run test:security                   # 68 checks, needs the server running
+node tests/security/run.mjs https://qr-dev.amhazing.com   # same suite, deployed (DB checks skip)
+npm run e2e                             # Playwright drive; screenshots in e2e/shots/
+```
+
+Look at the screenshots before landing UI work. Kill the dev server by PID or
+with `fuser -k 8787/tcp`, never `pkill -f`; stray `workerd` processes can
+keep the port, so check `pgrep -f 'workerd serve'`.
+
+## Secrets (wrangler secret put, never in git)
+
+`BETTER_AUTH_SECRET` (generate with `openssl rand -base64 48`, check it's
+non-empty before `secret put`), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
+Google sign-in switches on when both Google values are set. Authorised
+redirects: `https://qr-dev.amhazing.com/api/auth/callback/google` and
+`https://qr.amhazing.com/api/auth/callback/google`. Rotating
+`BETTER_AUTH_SECRET` signs everyone out (session cookies are HMAC-signed with
+it).
+
+## Migrations
+
+`migrations/` via `npx wrangler d1 migrations apply <db> --remote [--env production]`.
+Highest in the repo: **0002** (the number to claim from, not what remote has;
+`wrangler d1 migrations list <db> --remote` is the only authority). 0001 was
+written from `getAuthTables()` of better-auth 1.7.28 by
+`scripts/auth-schema.mjs`: regenerate and diff on any Better Auth upgrade.
+
+## Hot shared files
+
+`worker/auth.ts`, `worker/index.ts`, `tests/security/run.mjs`, `migrations/`,
+`package.json`, `docs/changelog.md`. Devlog entries are fragments in
+`docs/devlog/`.
+
+## Published prose
+
+README, SECURITY.md and `docs/security/` go through the voice gate
+(`tools/voice-check.mjs`, master copy in md-claude `skills/humanize/`, copy
+verbatim, never fork), which runs in `npm test`. UI copy: Australian English,
+plain, no exclamation marks.
+
+## Gotchas found building it
+
+- **`wrangler dev` rewrites the request's Origin and Host to the route in
+  `wrangler.jsonc`** (`qr-dev.amhazing.com`), so the strict Origin check
+  answered 403 to every local POST. The `serve` script passes
+  `--local-upstream localhost:8787` to stop it. Don't remove it.
+- **Better Auth stores dates in D1 as ISO text.** Compare against
+  `new Date(...).toISOString()`, never a millisecond number: the demo
+  clean-up deleted nothing until T15 caught it.
+- **Mantine 9 filled buttons carry no `data-variant`**, so a selector for
+  `[data-variant="filled"]` misses them. The dark-mode contrast fix in
+  `src/styles.css` matches `:not([data-variant])` too.
+- **A modal's reset effect must key on `opened` only.** Keyed on the profile
+  data as well, it wiped "Profile saved." the moment the save refreshed it.
+- **Locally, Workers Rate Limiting keys on a client-set `cf-connecting-ip`.**
+  The suite uses a random address per run for that reason. On the edge the
+  header is Cloudflare's and can't be spoofed.
+- Workers static-asset `_headers` apply under `wrangler dev`, so T1 can test
+  the CSP locally.

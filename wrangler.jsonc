@@ -1,0 +1,67 @@
+// QR (qr.amhazing.com): one Worker per environment, serving the PWA from
+// static assets with /api/* (and /robots.txt) handled by the Worker, so the
+// app and its API share one origin (no CORS).
+// Top level = DEV (qr-dev.amhazing.com, the default `wrangler deploy` target,
+// so a slip lands on dev, never production). env.production = qr.amhazing.com.
+// Both D1 databases were created 20261204 with location hint "oc" (Oceania),
+// which cannot change later. Local review overrides APP_URL in .dev.vars.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "qr-amhazing-dev",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-20",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/robots.txt"]
+  },
+  "vars": {
+    "APP_URL": "https://qr-dev.amhazing.com",
+    "ENVIRONMENT": "dev",
+    // One-click throwaway demo accounts so the dev site can be reviewed before
+    // Google sign-in is configured. NEVER set in env.production: the security
+    // suite fails if it is.
+    "DEMO_LOGINS": "1"
+  },
+  "routes": [{ "pattern": "qr-dev.amhazing.com", "custom_domain": true }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "qr-amhazing-dev",
+      "database_id": "303b2ecd-2d65-4a9a-ab53-bb052494fd5b",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Per-key limiters (Workers Rate Limiting). Namespaces are account-wide
+  // integers, so dev and production use different ones.
+  "ratelimits": [
+    { "name": "RL_AUTH", "namespace_id": "7301", "simple": { "limit": 10, "period": 60 } },
+    { "name": "RL_WRITE", "namespace_id": "7302", "simple": { "limit": 60, "period": 60 } }
+  ],
+  "observability": { "enabled": true },
+  "env": {
+    "production": {
+      "name": "qr-amhazing",
+      "vars": {
+        "APP_URL": "https://qr.amhazing.com",
+        "ENVIRONMENT": "production"
+      },
+      "routes": [{ "pattern": "qr.amhazing.com", "custom_domain": true }],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "qr-amhazing",
+          "database_id": "6f64e62f-2146-4248-97b2-0bfd720f1c9c",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "ratelimits": [
+        { "name": "RL_AUTH", "namespace_id": "7311", "simple": { "limit": 10, "period": 60 } },
+        { "name": "RL_WRITE", "namespace_id": "7312", "simple": { "limit": 60, "period": 60 } }
+      ],
+      "observability": { "enabled": true }
+    }
+  }
+}

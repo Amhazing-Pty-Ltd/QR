@@ -1,0 +1,27 @@
+# House standard (md-claude knowledge/operations/maintenance-and-uptime.md):
+# weekly audit of the PRODUCTION dependency tree. A failed run emails the
+# owner. No Dependabot PRs (house rule: no pull requests); bumps land on dev
+# through the full gate like any other change.
+name: Dependency audit
+on:
+  schedule:
+    # Monday 07:17 Sydney (AEDT, UTC+11); 06:17 in winter (AEST).
+    - cron: "17 20 * * 0"
+  push:
+    branches: [dev]
+    paths: [package-lock.json]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+      - run: npm audit --omit=dev --audit-level=high

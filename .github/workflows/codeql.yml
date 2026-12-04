@@ -1,0 +1,29 @@
+# Static analysis (SAST): GitHub CodeQL's security-extended queries over the
+# TypeScript in src/, worker/ and shared/. Findings appear under the repo's
+# Security tab. Free for public repositories.
+name: CodeQL
+on:
+  push:
+    branches: [dev, main]
+  schedule:
+    - cron: "41 19 * * 3"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analyse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          queries: security-extended
+      - uses: github/codeql-action/analyze@v4

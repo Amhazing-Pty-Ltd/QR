@@ -1,0 +1,102 @@
+# Threat model
+
+What QR holds, who might want it, how they could try to get it, and what
+stops them. Each threat has an id (T1 to T17) that matches a block of checks
+in the security suite, `tests/security/run.mjs`, so every claim here has a
+test that fails if the claim stops being true.
+
+Method: list the assets, draw the trust boundaries, then walk each boundary
+with STRIDE (spoofing, tampering, repudiation, information disclosure, denial
+of service, elevation of privilege). First written 4 December 2026 with the
+first release on `dev`. Review it whenever a route, a table or a third party
+is added.
+
+## Assets
+
+| Asset | Where it lives | Harm if exposed or changed |
+|---|---|---|
+| Account: name, email address | D1 `user` | Identifies a person, and an email address is phishing fuel |
+| Saved codes: label and URL | D1 `saved_code` | A URL can be private in itself (a document share link, an unlisted video) |
+| Profile: display name, default code, colours | D1 `profile` | Low on its own |
+| Sessions | D1 `session` (token), browser cookie (token + HMAC signature) | Whoever holds a valid cookie *is* the user |
+| `BETTER_AUTH_SECRET`, Google client secret | Worker secrets (never in git) | Forge sessions, or pose as the app to Google |
+| The deploy path | GitHub repo, Cloudflare account, Harry's Google, GitHub and Cloudflare logins | Ship any code to everyone: the largest single risk |
+| Our domain's reputation | qr.amhazing.com | Used to lend trust to someone else's phishing |
+
+Deliberately **not** held, so they can't leak: passwords or password hashes
+(Google sign-in only), Google access, refresh and ID tokens, profile photos,
+IP addresses and browser strings of sessions, analytics, and the addresses
+people turn into codes without saving them (codes are made in the browser).
+
+## Actors
+
+| Actor | What they might try |
+|---|---|
+| Anonymous visitor, including automated scanners | Reach data without signing in, find endpoints nobody meant to expose |
+| Signed-in user | Read or change *other* users' codes and profiles |
+| Malicious website | Act through a signed-in visitor's browser (CSRF, clickjacking, framing) |
+| Supply-chain attacker | Ship hostile code inside an npm package or GitHub Action |
+| Insider or platform | Cloudflare as processor, or anyone holding Harry's credentials |
+
+## Trust boundaries
+
+```
+ Browser (untrusted input)            Cloudflare edge                     Cloudflare D1 (Oceania)
+ ┌───────────────────────┐   HTTPS    ┌──────────────────────────────┐    ┌──────────────────────┐
+ │ PWA: React, QR drawn   │ ─────────▶ │ Static assets + _headers CSP  │    │ user, session,        │
+ │ on-device, service     │            │ Worker /api/*:                │──▶ │ account, verification,│
+ │ worker (no API cache)  │ ◀───────── │  origin check → auth allowlist│    │ saved_code, profile   │
+ └───────────────────────┘            │  → session → per-user SQL     │    └──────────────────────┘
+            │                          └──────────────────────────────┘
+            │ OAuth redirect (openid email profile only)    │
+            ▼                                                ▼
+     accounts.google.com  ◀──── code exchange ─────── Worker (client secret)
+```
+
+Every arrow into the Worker is untrusted. The Worker is the only thing that
+talks to D1, and it decides who the user is from the signed session cookie
+alone, never from anything else in the request.
+
+## Threats and controls
+
+| Id | Threat (STRIDE) | Control | Evidence |
+|---|---|---|---|
+| T1 | Script injection, clickjacking, MIME sniffing (T, I) | Strict CSP (`script-src 'self'`, no inline scripts, `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'none'`), `nosniff`, HSTS and Permissions-Policy. API responses get a deny-all CSP and `no-store` | Suite T1, `public/_headers`, `tests/policy.test.ts` |
+| T2 | Library endpoints nobody meant to expose: password sign-up, password reset, update-user, list-sessions (S, E) | Default-deny allowlist in front of Better Auth: five endpoints exist, everything else is 404 | Suite T2 (15 endpoints probed), `AUTH_HTTP_ALLOWLIST` |
+| T3 | Reaching data without signing in, or with a forged cookie (S, I) | Session middleware before every data route, and signed cookies | Suite T3 |
+| T4 | Session theft by script or over plain HTTP (S) | `HttpOnly`, `SameSite=Lax`, and on HTTPS `Secure` with the `__Secure-` prefix. Sessions expire after seven days | Suite T4 (Secure checked against the deployed site) |
+| T5 | Cross-site request forgery: another site makes the user's browser save, delete or sign out (T) | Exact `Origin` match against `APP_URL` on every non-GET request, plus Better Auth's own origin check, plus SameSite cookies | Suite T5. Mutation test: with the check removed, T5 fails |
+| T6 | Malformed or oversized requests crash the Worker or leak internals (D, I) | JSON only (415 otherwise), 16 KB body cap, object bodies only, errors as one plain sentence with no stack | Suite T6 |
+| T7 | Stored XSS through a saved URL or label, or SQL injection (T, E) | Server-side validation: http(s) only, no credentials in URLs, no control or bidi characters, length caps. React escapes all text and there are no HTML sinks. SQL is parameterised | Suite T7, `shared/validate.test.ts`. Policy tests forbid `innerHTML`, `eval` and interpolated SQL. The e2e drive proves a hostile label never runs |
+| T8 | One user reading or changing another's codes (IDOR), or moving ownership with extra JSON fields (E, I) | User id comes from the session and is in every `WHERE`. Unknown and not-yours both answer the same 404. Only named fields are read from a body | Suite T8. Mutation test: dropping the `user_id` predicate fails three T8 checks |
+| T9 | Injection through profile settings, or dangling references (T) | Style accepts four known keys of fixed shape. The default code must be the user's own, and deleting it clears the default (`ON DELETE SET NULL`) | Suite T9 |
+| T10 | Using the app as free storage (D) | 200 codes per user, URL and label length caps | Suite T10 |
+| T11 | Data export leaking secrets (I) | Export is built from named fields, never whole rows | Suite T11 |
+| T12 | A database leak exposing more than it must (I) | Google tokens, avatar, session IP and browser string are dropped before storage by Better Auth database hooks, with OAuth token encryption on as well. Session cookies need the Worker secret to forge | Suite T12, policy test on `minimise` |
+| T13 | A copied cookie outliving sign-out (S) | Sign-out deletes the session row | Suite T13 |
+| T14 | Deleted accounts leaving data behind (I) | One `DELETE` cascades to sessions, sign-in links, profile and codes | Suite T14 (checks every table) |
+| T15 | The demo sign-in reaching production, or demo accounts piling up (E, D) | Demo needs `DEMO_LOGINS=1` and a non-production `ENVIRONMENT`, and the production config has neither. Each demo account is new and isolated, on a `.invalid` domain no real account can have, and is deleted after 24 hours | Suite T15, `tests/policy.test.ts` |
+| T16 | Brute force and floods (D) | Workers Rate Limiting: 10 sign-in starts a minute per address, 60 writes a minute per user | Suite T16 |
+| T17 | The dev site being indexed or found (I) | Off production, `robots.txt` disallows everything and `X-Robots-Tag: noindex` is set. The dev host is never linked | Suite T17 |
+
+### Abuse cases that controls can only reduce
+
+- **"Quishing" (QR phishing).** Anyone can make a code that points at a
+  phishing page, with this or any other QR generator. QR encodes the address
+  *directly*, with no redirect through our domain and no link shortener, so
+  our domain never appears in someone else's scam and there is no open
+  redirect to abuse. It shows the exact destination under every code, and it
+  refuses the `user@host` disguise and invisible bidi characters.
+- **Private URLs in saved codes.** A saved share link is a credential for
+  someone else's document. We minimise what else we hold, protect the rows as
+  above, and say so plainly on the privacy page. End-to-end encryption of
+  saved codes, with the key held on the device, is a possible later step (see
+  the residual risks in [assessment.md](assessment.md)).
+- **Account takeover upstream.** Someone who controls a user's Google account
+  controls their QR account. That's the user's Google security and outside
+  our reach. We keep sessions to seven days and make sign-out real.
+- **Pre-registration takeover.** The classic attack registers a victim's
+  email with a password first, then waits for the victim to sign in with
+  Google so the accounts get linked. Not possible here: there is no public
+  password sign-up (T2), account linking is off, and demo accounts use
+  `.invalid`.

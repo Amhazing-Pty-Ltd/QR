@@ -1,0 +1,55 @@
+import type { Context } from "hono";
+import type { Auth } from "./auth";
+import type { Env } from "./env";
+
+export interface Vars {
+  auth: Auth;
+  userId: string;
+  user: { id: string; name: string; email: string };
+}
+
+export type AppContext = Context<{ Bindings: Env; Variables: Vars }>;
+
+export const now = () => new Date().toISOString();
+
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Random, unguessable id. Authorisation never relies on it being secret. */
+export function newId(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/** JSON body or a 400/415. Never trust content-type to match the body. */
+export async function readJson(c: AppContext): Promise<Record<string, unknown>> {
+  const type = c.req.header("content-type") ?? "";
+  if (!type.toLowerCase().startsWith("application/json")) throw new HttpError(415, "Send JSON.");
+  const text = await c.req.text();
+  if (text.length > 16_384) throw new HttpError(413, "That request is too large.");
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    throw new HttpError(400, "That request isn't valid JSON.");
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Send a JSON object.");
+  return body as Record<string, unknown>;
+}
+
+/** Workers Rate Limiting; a missing binding (e.g. an old local runtime) allows the request. */
+export async function rateLimit(limiter: RateLimit | undefined, key: string): Promise<void> {
+  if (!limiter) return;
+  const { success } = await limiter.limit({ key });
+  if (!success) throw new HttpError(429, "Too many requests. Wait a minute and try again.");
+}
+
+export function clientIp(c: AppContext): string {
+  return c.req.header("cf-connecting-ip") ?? "unknown";
+}
