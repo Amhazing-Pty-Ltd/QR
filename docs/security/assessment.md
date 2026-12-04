@@ -115,6 +115,14 @@ looked for our line, found it, and passed. Checking the live site, rather
 than trusting the test, showed the gap, and the test now checks the header
 that does the work.
 
+The same file then caught the test out the other way. Cloudflare's managed
+robots.txt also carries `Disallow: /` groups for AI crawlers, so on the first
+production run the check "no `Disallow: /` anywhere" failed on a correct
+file. Worse, the dev check "`Disallow: /` somewhere" would have passed even
+with our line gone. Both now read only the rules for `User-agent: *`, and the
+parser was shown to pass on both live files and fail on copies with our rule
+added or removed.
+
 Re-run a mutation after any change to the code it protects. It takes a
 minute: make the change, `npm run test:security`, put it back.
 

@@ -90,6 +90,30 @@ class Agent {
   }
 }
 
+// The rules robots.txt gives to every crawler (`User-agent: *` groups, RFC
+// 9309). Cloudflare prepends its own managed file on the zone, with
+// `Disallow: /` groups for AI crawlers, so a whole-file search for
+// `Disallow: /` matches their lines, not ours.
+function rulesForAllCrawlers(text) {
+  const rules = [];
+  let agents = [];
+  let inRules = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/#.*/, "").trim();
+    const m = /^([A-Za-z-]+)\s*:\s*(.*)$/.exec(line);
+    if (!m) continue;
+    const key = m[1].toLowerCase();
+    if (key === "user-agent") {
+      if (inRules) { agents = []; inRules = false; }
+      agents.push(m[2].trim());
+    } else if (key === "allow" || key === "disallow") {
+      inRules = true;
+      if (agents.includes("*")) rules.push(`${key}: ${m[2].trim()}`);
+    }
+  }
+  return rules;
+}
+
 const noLeak = (text) => !/D1_ERROR|SQLITE|at [\w.]+ \(|node_modules|stack/i.test(text);
 
 // ------------------------------------------------------------ T1 headers
@@ -178,7 +202,8 @@ if ((await new Agent("cfg").req("GET", "/api/auth-config")).data?.demo !== true)
   const page = await fetch(`${BASE}/`);
   check(!page.headers.get("x-robots-tag"), "T17", "production pages are indexable (no noindex header)");
   const robots = await (await fetch(`${BASE}/robots.txt`)).text();
-  check(/Disallow: \/api\//.test(robots) && !/Disallow: \/\s*$/m.test(robots), "T17", "robots.txt keeps crawlers out of /api only");
+  const all = rulesForAllCrawlers(robots);
+  check(all.includes("disallow: /api/") && !all.includes("disallow: /"), "T17", "robots.txt keeps crawlers out of /api only", all.join("; "));
   for (const id of ["T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T16"]) skip(id, "signed-in checks", "need demo sign-in; run against dev");
   console.log(`\n${passes} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);
@@ -411,7 +436,7 @@ if (LOCAL) {
   // prepended on the zone, and its `User-agent: * / Allow: /` wins a tie with
   // our `Disallow: /`. The noindex header on every page is what keeps dev out.
   const robots = await (await fetch(`${BASE}/robots.txt`)).text();
-  check(/Disallow: \/\s*$/m.test(robots), "T17", "this non-production host's robots.txt asks crawlers to stay out");
+  check(rulesForAllCrawlers(robots).includes("disallow: /"), "T17", "this non-production host's robots.txt asks crawlers to stay out", rulesForAllCrawlers(robots).join("; "));
   const noindex = [];
   for (const p of ["/", "/privacy", "/index.html", "/manifest.webmanifest", "/api/auth-config"]) {
     const tag = (await fetch(`${BASE}${p}`)).headers.get("x-robots-tag") ?? "";

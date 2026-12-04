@@ -136,3 +136,13 @@ plain, no exclamation marks.
   dev out of search. Dev runs the Worker in front of every asset
   (`run_worker_first: true`) to stamp `X-Robots-Tag: noindex`; production
   keeps assets Worker-free. T17 checks the header, not just robots.txt.
+  The managed file also carries `Disallow: /` groups for AI crawlers, so
+  T17 reads only the `User-agent: *` rules (`rulesForAllCrawlers`); a
+  whole-file search fails a correct production file and passes a broken dev
+  one.
+- **A new Worker's first deploy can carry its secrets**:
+  `npx wrangler deploy --env production --secrets-file <json>` (a private
+  scratch file, deleted after). `wrangler secret put` refuses a Worker that
+  doesn't exist yet. The deploy output lists the value as "Environment
+  Variable (hidden)"; `wrangler secret list` confirms it is `secret_text`, so
+  later deploys keep it.
