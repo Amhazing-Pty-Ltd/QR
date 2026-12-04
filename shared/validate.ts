@@ -1,7 +1,7 @@
 // Input validation shared by the Worker (the authority) and the UI (for
 // friendly messages). Every check here is also asserted in validate.test.ts
 // and, for the server, in the security suite.
-import { MAX_LABEL_LENGTH, MAX_NAME_LENGTH, MAX_URL_LENGTH } from "./limits";
+import { HANDLE_PATTERN, MAX_LABEL_LENGTH, MAX_NAME_LENGTH, MAX_SHARE_NAME_LENGTH, MAX_URL_LENGTH, RESERVED_HANDLES, SHARE_NAME_PATTERN } from "./limits";
 import { DEFAULT_STYLE, PNG_SIZES, type Ecc, type PngSize, type QrStyle } from "./types";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -62,6 +62,39 @@ export function cleanText(input: unknown, max: number, what: string, required: b
 
 export const cleanLabel = (v: unknown) => cleanText(v, MAX_LABEL_LENGTH, "The label", true);
 export const cleanDisplayName = (v: unknown) => cleanText(v, MAX_NAME_LENGTH, "Your display name", false);
+
+/**
+ * A public handle, lower-cased. Handles are public by design (they are the
+ * address of your shared codes), so the rules are about being readable and
+ * not passing for us, not about secrecy.
+ */
+export function cleanHandle(input: unknown): Result<string> {
+  if (typeof input !== "string") return { ok: false, error: "Your handle must be text." };
+  const value = input.trim().replace(/^@/, "").toLowerCase();
+  if (!HANDLE_PATTERN.test(value)) return { ok: false, error: "Handles are 3 to 30 letters, numbers or single hyphens, like jo-smith." };
+  if (RESERVED_HANDLES.has(value)) return { ok: false, error: "That handle is reserved. Pick another." };
+  return { ok: true, value };
+}
+
+/** A shared code's short name, lower-cased. */
+export function cleanShareName(input: unknown): Result<string> {
+  if (typeof input !== "string") return { ok: false, error: "The short name must be text." };
+  const value = input.trim().toLowerCase();
+  if (!SHARE_NAME_PATTERN.test(value)) return { ok: false, error: `Short names are up to ${MAX_SHARE_NAME_LENGTH} letters, numbers or single hyphens, like menu.` };
+  return { ok: true, value };
+}
+
+/** A short name made from a label: "Café menu (winter)" -> "cafe-menu-winter". Never empty. */
+export function shareNameFrom(label: string): string {
+  const base = label
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, MAX_SHARE_NAME_LENGTH)
+    .replace(/^-+|-+$/g, "");
+  return base || "code";
+}
 
 const HEX = /^#[0-9a-f]{6}$/;
 const ECC = new Set<Ecc>(["L", "M", "Q", "H"]);

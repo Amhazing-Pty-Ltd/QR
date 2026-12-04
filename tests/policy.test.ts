@@ -42,7 +42,7 @@ describe("deploy configuration", () => {
   it("only the API, robots.txt and shared-code pages run the Worker; everything else is static", () => {
     // Dev: the Worker fronts everything (to stamp noindex). Production: assets skip it.
     expect(wrangler.assets.run_worker_first).toBe(true);
-    expect(wrangler.env.production.assets.run_worker_first).toEqual(["/api/*", "/robots.txt", "/s/*"]);
+    expect(wrangler.env.production.assets.run_worker_first).toEqual(["/api/*", "/robots.txt", "/mcp", "/@*", "/%40*"]);
     expect(wrangler.env.production.assets.directory).toBe(wrangler.assets.directory);
   });
 });

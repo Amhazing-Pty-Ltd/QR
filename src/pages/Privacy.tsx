@@ -11,7 +11,7 @@ export function PrivacyPage() {
       </Title>
       <Text>
         Codes are drawn in your browser. The address you type isn't sent to us unless you press Save. There are no analytics, advertising or tracking
-        scripts, and fonts are served from this site rather than Google's.
+        scripts, and fonts are served from this site rather than Google's. If you use your own logo, it stays in this browser: it is never uploaded. The MCP tool for Claude Code turns an address into a code and keeps nothing: no address, no account.
       </Text>
 
       <Title order={2} size="h3" mt="md">
@@ -23,7 +23,7 @@ export function PrivacyPage() {
         <List.Item>a sign-in session, so you stay signed in for up to seven days;</List.Item>
         <List.Item>your profile: a display name, your default code and your preferred colours and size;</List.Item>
         <List.Item>the codes you save: a label and a web address for each;</List.Item>
-        <List.Item>for any code you choose to share, the random link and whether it shows your display name.</List.Item>
+        <List.Item>if you share codes: your public handle, which codes you share, their short names, and whether each shows your display name.</List.Item>
       </List>
       <Text>
         We don't keep your Google profile photo, Google's access tokens, or the IP address and browser of each sign-in. We ask Google only for your
@@ -38,10 +38,11 @@ export function PrivacyPage() {
         Sharing a code
       </Title>
       <Text>
-        Nothing is shared unless you share it. Sharing a code makes a link with a long random part. Anyone with the link can see that one code, its
-        label and the address it opens, without signing in, and nothing else in your account. Your display name appears only if you tick the box.
-        Your Google name and email address never do. Shared pages ask search engines not to list them. Stop sharing and the link stops working at
-        once.
+        Nothing is shared unless you share it. To share, you choose a public handle, then switch sharing on for each code you want public (or turn
+        on "share new codes by default"). A shared code is public: anyone can see it, its label and the address it opens at an address like
+        qr.amhazing.com/@your-handle/menu, and your handle's page lists all your shared codes. Nothing else in your account is visible, and a handle
+        with nothing shared shows nothing. Your display name appears only if you tick the box for that code. Your Google name and email address
+        never do. Shared pages ask search engines not to list them. Stop sharing and the address stops working at once.
       </Text>
 
       <Title order={2} size="h3" mt="md">

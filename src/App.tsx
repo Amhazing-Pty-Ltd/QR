@@ -9,10 +9,31 @@ import { Generator } from "./components/Generator";
 import { ProfileModal } from "./components/ProfileModal";
 import { SavedCodes } from "./components/SavedCodes";
 import { PrivacyPage } from "./pages/Privacy";
-import { SharePage } from "./pages/Share";
+import { ShareListPage, SharePage } from "./pages/Share";
+import { loadLogo, storeLogo } from "./logo";
 
-/** /s/<slug>: a shared code. The shape is checked here and again on the server. */
-const shareSlug = /^\/s\/([A-Za-z0-9_-]{24})\/?$/.exec(window.location.pathname)?.[1] ?? (window.location.pathname.startsWith("/s/") ? "invalid" : null);
+/**
+ * /@handle (that person's shared codes) and /@handle/name (one of them). The
+ * shape is checked on the server; anything odd answers "not found" there.
+ */
+const shareRoute = (() => {
+  let path = window.location.pathname;
+  if (/^\/%40/i.test(path)) {
+    // Someone's browser or app encoded the "@": show the address as typed.
+    path = `/@${path.slice(4)}`;
+    window.history.replaceState(null, "", path + window.location.search);
+  }
+  const m = /^\/@([^/]+)(?:\/([^/]+))?\/?$/.exec(path);
+  if (!m) return path.startsWith("/@") ? { handle: "-", name: null } : null;
+  const dec = (v: string) => {
+    try {
+      return decodeURIComponent(v).toLowerCase();
+    } catch {
+      return "-";
+    }
+  };
+  return { handle: dec(m[1]), name: m[2] ? dec(m[2]) : null };
+})();
 
 type Session = { kind: "loading" } | { kind: "signedOut" } | { kind: "signedIn"; me: MePayload };
 
@@ -28,6 +49,11 @@ export function App() {
   const [session, setSession] = useState<Session>({ kind: "loading" });
   const [codes, setCodes] = useState<SavedCode[]>([]);
   const [text, setText] = useState(() => sharedUrl() ?? "");
+  const [logoSrc, setLogoSrc] = useState<string | null>(() => loadLogo());
+  const onLogo = (dataUrl: string | null) => {
+    setLogoSrc(dataUrl);
+    return storeLogo(dataUrl);
+  };
   const [style, setStyle] = useState<QrStyle>(DEFAULT_STYLE);
   const [profileOpen, setProfileOpen] = useState(false);
   const [error, setError] = useState<string | null>(new URLSearchParams(window.location.search).get("error") ? "Sign-in didn't complete. Please try again." : null);
@@ -155,8 +181,8 @@ export function App() {
         <Container size="sm" px={0}>
           {privacy ? (
             <PrivacyPage />
-          ) : shareSlug ? (
-            <SharePage slug={shareSlug} />
+          ) : shareRoute ? (
+            shareRoute.name ? <SharePage handle={shareRoute.handle} name={shareRoute.name} /> : <ShareListPage handle={shareRoute.handle} />
           ) : (
             <Stack gap="md">
               {me ? (
@@ -195,6 +221,8 @@ export function App() {
                     : undefined
                 }
                 onSignIn={!me && (config.google || config.demo) ? () => signIn(config.google ? "google" : "demo") : undefined}
+                logoSrc={logoSrc}
+                onLogo={onLogo}
               />
               {me && (
                 <SavedCodes
@@ -214,8 +242,11 @@ export function App() {
                     setCodes((cs) => cs.map((c) => (c.id === id ? updated : c)));
                   }}
                   displayName={me.profile.displayName}
-                  onShare={async (id, showName) => {
-                    const updated = await client.shareCode(id, showName);
+                  handle={me.profile.handle}
+                  logoSrc={logoSrc}
+                  onOpenProfile={() => setProfileOpen(true)}
+                  onShare={async (id, patch) => {
+                    const updated = await client.shareCode(id, patch);
                     setCodes((cs) => cs.map((c) => (c.id === id ? updated : c)));
                     return updated;
                   }}
@@ -266,6 +297,8 @@ export function App() {
           onSave={async (patch) => {
             const profile = await client.saveProfile(patch);
             setSession({ kind: "signedIn", me: { ...me, profile } });
+            // Clearing the handle takes shared codes offline; the list shows that.
+            if (patch.handle !== undefined) setCodes(await client.codes());
           }}
           onImport={async (data) => {
             const r = await client.importData(data);

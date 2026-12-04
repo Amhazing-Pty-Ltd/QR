@@ -14,16 +14,22 @@ open source under the GPL-3.0.
   exact address under the code so you know what it opens.
 - Downloads as PNG (choose the size) or SVG, and copies or shares the image.
 - Colours, error-correction level, and the Amhazing bulb in the centre (on by
-  default, and you can turn it off). Warns you if the colours might not scan.
+  default, and you can turn it off), or your own logo, which stays on your
+  device. Warns you if the colours might not scan.
 - Signed in: save codes with labels, edit or delete them, star one as your
   default, set a display name and a default style and PNG size.
-- Share a code with a link: the person you send it to sees that one code and
-  the address it opens, without signing in. Stop sharing and the link dies.
+- Share codes at an address you can say out loud: pick a public handle, then
+  switch sharing on per code, and it lives at `qr.amhazing.com/@handle/name`.
+  `/@handle` lists your shared codes with a filter. Sharing is off unless you
+  turn it on, for each code or as a setting for new codes.
 - Filter your saved codes by label or address.
 - Download all your data as JSON, restore from that file later, or delete your
   account and everything in it.
 - Installable PWA: share a page to it from your phone's share sheet and the
   code is ready.
+- An MCP server for Claude Code: `claude mcp add --transport http qr
+  https://qr.amhazing.com/mcp`, then ask for a code. How we built, tested and
+  secured it, step by step: [docs/mcp/](docs/mcp/README.md).
 
 ## Privacy
 
@@ -44,7 +50,7 @@ other people's data:
   release gate.
 - [Threat model](docs/security/threat-model.md): assets, attackers, trust
   boundaries and seventeen threats, each with a test.
-- `tests/security/run.mjs`: 110 automated attacks on a running copy, run on
+- `tests/security/run.mjs`: 140 automated attacks on a running copy, run on
   every push.
 
 Found a problem? See [SECURITY.md](SECURITY.md).

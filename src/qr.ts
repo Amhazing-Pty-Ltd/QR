@@ -2,54 +2,10 @@
 // leaves their device unless they choose to save it. Rendering goes through
 // our own code (no innerHTML anywhere): the matrix becomes one SVG path or a
 // canvas, coloured only with validated #rrggbb values.
-import qrcode from "qrcode-generator";
 import type { QrStyle } from "../shared/types";
+import { logoBox, pathData, QUIET_ZONE, type Matrix } from "../shared/qr-core";
 
-// The library's default byte encoder keeps only the low byte of each UTF-16
-// unit. URLs are ASCII after normalisation, but encode UTF-8 properly anyway.
-qrcode.stringToBytes = (s: string) => Array.from(new TextEncoder().encode(s));
-
-export const QUIET_ZONE = 4; // modules of margin the QR standard asks for
-
-export interface Matrix {
-  count: number;
-  dark: boolean[][];
-}
-
-export class QrTooLongError extends Error {}
-
-export function makeMatrix(text: string, style: QrStyle): Matrix {
-  const qr = qrcode(0, style.ecc);
-  qr.addData(text, "Byte");
-  try {
-    qr.make();
-  } catch {
-    throw new QrTooLongError("That address is too long for a QR code at this error correction level. Try a lower level or a shorter address.");
-  }
-  const count = qr.getModuleCount();
-  const dark = Array.from({ length: count }, (_, r) => Array.from({ length: count }, (_, c) => qr.isDark(r, c)));
-  return { count, dark };
-}
-
-/** The square, in modules, cleared for a centre logo: 28% of the side, about 8% of the area, well inside what level H recovers (src/qr.test.ts proves it scans). */
-export function logoBox(count: number): { start: number; size: number } | null {
-  let size = Math.floor(count * 0.28);
-  if (size % 2 !== count % 2) size += 1; // keep it centred on the module grid
-  return { start: (count - size) / 2, size };
-}
-
-/** SVG path data for every dark module, skipping the logo hole when there is one. */
-export function pathData(m: Matrix, logo: boolean): string {
-  const hole = logo ? logoBox(m.count) : null;
-  const inHole = (r: number, c: number) => !!hole && r >= hole.start && r < hole.start + hole.size && c >= hole.start && c < hole.start + hole.size;
-  let d = "";
-  for (let r = 0; r < m.count; r++) {
-    for (let c = 0; c < m.count; c++) {
-      if (m.dark[r][c] && !inHole(r, c)) d += `M${c + QUIET_ZONE} ${r + QUIET_ZONE}h1v1h-1z`;
-    }
-  }
-  return d;
-}
+export { logoBox, makeMatrix, pathData, QrTooLongError, QUIET_ZONE, type Matrix } from "../shared/qr-core";
 
 let bulbData: Promise<string> | null = null;
 /** The centre logo as a data: URL, so a downloaded SVG is self-contained. */
@@ -60,14 +16,17 @@ export function bulbDataUrl(): Promise<string> {
   return bulbData;
 }
 
-/** A standalone SVG file. Contains no user text at all: only numbers and validated colours. */
-export async function toSvgFile(m: Matrix, style: QrStyle): Promise<string> {
+/**
+ * A standalone SVG file. Contains no user text at all: only numbers, validated
+ * colours and the logo as a PNG or SVG data: URL that this app made itself.
+ */
+export async function toSvgFile(m: Matrix, style: QrStyle, logoSrc?: string | null): Promise<string> {
   const total = m.count + QUIET_ZONE * 2;
   let logo = "";
   const hole = style.logo ? logoBox(m.count) : null;
   if (hole) {
     const x = hole.start + QUIET_ZONE;
-    logo = `<rect x="${x}" y="${x}" width="${hole.size}" height="${hole.size}" rx="1" fill="${style.bg}"/><image href="${await bulbDataUrl()}" x="${x + 0.5}" y="${x + 0.5}" width="${hole.size - 1}" height="${hole.size - 1}"/>`;
+    logo = `<rect x="${x}" y="${x}" width="${hole.size}" height="${hole.size}" rx="1" fill="${style.bg}"/><image href="${logoSrc ?? (await bulbDataUrl())}" x="${x + 0.5}" y="${x + 0.5}" width="${hole.size - 1}" height="${hole.size - 1}"/>`;
   }
   return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges"><rect width="${total}" height="${total}" fill="${style.bg}"/><path fill="${style.fg}" d="${pathData(m, style.logo)}"/>${logo}</svg>\n`;
 }
@@ -82,7 +41,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 /** A PNG close to `size` pixels square, with every module a whole number of pixels. */
-export async function toPngBlob(m: Matrix, style: QrStyle, size: number): Promise<Blob> {
+export async function toPngBlob(m: Matrix, style: QrStyle, size: number, logoSrc?: string | null): Promise<Blob> {
   const total = m.count + QUIET_ZONE * 2;
   // Whole-pixel modules stay crisp; the few pixels left over widen the quiet
   // zone evenly, so the file is exactly the size the user picked.
@@ -101,7 +60,7 @@ export async function toPngBlob(m: Matrix, style: QrStyle, size: number): Promis
     const x = (hole.start + QUIET_ZONE) * cell;
     ctx.fillStyle = style.bg;
     ctx.fillRect(x, x, hole.size * cell, hole.size * cell);
-    const img = await loadImage("/bulb.svg");
+    const img = await loadImage(logoSrc ?? "/bulb.svg");
     ctx.drawImage(img, x + cell / 2, x + cell / 2, (hole.size - 1) * cell, (hole.size - 1) * cell);
   }
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("PNG export failed"))), "image/png"));

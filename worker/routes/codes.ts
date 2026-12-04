@@ -1,9 +1,9 @@
 import { Hono } from "hono";
 import { MAX_CODES_PER_USER } from "../../shared/limits";
-import { cleanLabel, normaliseUrl } from "../../shared/validate";
-import { countCodes, deleteShare, getCode, listCodes, upsertShare } from "../data";
+import { cleanLabel, cleanShareName, normaliseUrl, shareNameFrom } from "../../shared/validate";
+import { countCodes, deleteShare, freeShareName, getCode, isUniqueClash, listCodes, loadProfile, upsertShare } from "../data";
 import type { Env } from "../env";
-import { HttpError, newId, newSlug, now, rateLimit, readJson, type Vars } from "../lib";
+import { HttpError, newId, now, rateLimit, readJson, type Vars } from "../lib";
 
 export const codes = new Hono<{ Bindings: Env; Variables: Vars }>();
 
@@ -25,6 +25,11 @@ codes.post("/", async (c) => {
   await c.env.DB.prepare("INSERT INTO saved_code (id, user_id, label, url, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)")
     .bind(id, userId, label.value, url.value, at)
     .run();
+  // "Share new codes" is off unless the owner turned it on, and needs a handle.
+  const profile = await loadProfile(c.env.DB, userId);
+  if (profile.shareByDefault && profile.handle) {
+    await upsertShare(c.env.DB, userId, id, await freeShareName(c.env.DB, userId, id, shareNameFrom(label.value)), false);
+  }
   return c.json(await getCode(c.env.DB, userId, id), 201);
 });
 
@@ -55,9 +60,10 @@ codes.delete("/:id", async (c) => {
 });
 
 /**
- * Switch on a share link for one code, or change whether it shows the owner's
- * display name. Body: { showName?: boolean } (anything else is ignored).
- * Answers the updated code, which now carries share.slug.
+ * Share one code at /@handle/name, or change its short name or whether it
+ * shows the owner's display name. Body: { name?: string, showName?: boolean }
+ * (anything else is ignored). Needs a handle. With no name, a new share takes
+ * one made from the label; an existing share keeps its name.
  */
 codes.put("/:id/share", async (c) => {
   const userId = c.get("userId");
@@ -66,12 +72,27 @@ codes.put("/:id/share", async (c) => {
   if (!existing) throw new HttpError(404, "Code not found.");
   const body = await readJson(c);
   if (body.showName !== undefined && typeof body.showName !== "boolean") throw new HttpError(400, "showName must be true or false.");
+  const profile = await loadProfile(c.env.DB, userId);
+  if (!profile.handle) throw new HttpError(409, "Choose a public handle in your profile first.");
+  let name: string;
+  if (body.name !== undefined) {
+    const clean = cleanShareName(body.name);
+    if (!clean.ok) throw new HttpError(400, clean.error);
+    name = clean.value;
+  } else {
+    name = existing.share?.name ?? (await freeShareName(c.env.DB, userId, existing.id, shareNameFrom(existing.label)));
+  }
   const showName = body.showName ?? existing.share?.showName ?? false;
-  await upsertShare(c.env.DB, userId, existing.id, existing.share?.slug ?? newSlug(), showName);
+  try {
+    await upsertShare(c.env.DB, userId, existing.id, name, showName);
+  } catch (e) {
+    if (isUniqueClash(e)) throw new HttpError(409, `You already share another code as “${name}”. Pick another short name.`);
+    throw e;
+  }
   return c.json(await getCode(c.env.DB, userId, existing.id));
 });
 
-/** Stop sharing. The old link answers 404 from now on; sharing again makes a new one. */
+/** Stop sharing. The address answers 404 from now on and the code leaves your public list. */
 codes.delete("/:id/share", async (c) => {
   const userId = c.get("userId");
   await rateLimit(c.env.RL_WRITE, `user:${userId}`);

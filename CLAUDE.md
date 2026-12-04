@@ -53,12 +53,20 @@ ff, cut or bump versions unasked. No pull requests.
 - **Demo sign-in never reaches production.** It needs `DEMO_LOGINS=1` and a
   non-production `ENVIRONMENT`; `tests/policy.test.ts` fails if the
   production config gains either.
-- **A share slug is a credential.** 144 random bits, one identical 404 for
-  unknown, malformed and revoked, `noindex` and `no-store`, and the view is a
-  hand-built object (`sharedView` in `worker/data.ts`). A new field on the
-  shared page needs a T18 check that it carries nothing more.
-- **A restore only adds.** It never takes ids, owners or share links from the
-  file. Anything new in the export format must be decided for the restore too.
+- **Shared means public, by choice** (ruling: Harry, 20261204). Addresses
+  are memorable (`/@handle/name`) and guessable; the control is that nothing
+  is shared until the owner switches it on, per code or with the
+  share-by-default setting (off). Every miss is one identical 404, including
+  a handle with nothing shared; `noindex` and `no-store`; the views are
+  hand-built (`sharedView`, `sharedList` in `worker/data.ts`). A new field on
+  a public view needs a T18 check that it carries nothing more.
+- **A restore only adds.** It never takes ids, owners, shares, the handle or
+  share-by-default from the file. Anything new in the export format must be
+  decided for the restore too.
+- **The MCP server never reads a session** (`worker/mcp.ts`, T20). It is
+  public: Origin refused if foreign, the app's validation, body cap, rate
+  limit, nothing stored. A tool that touches an account is phase 2 and needs
+  OAuth and its own threat block first. Walkthrough: `docs/mcp/README.md`.
 - **The service worker never caches `/api`** (`navigateFallbackDenylist` and
   no runtime caching). The e2e drive checks the cache.
 
@@ -70,7 +78,7 @@ cp .dev.vars.example .dev.vars          # once (the session hook does this)
 npm run db:local                        # migrations to local D1
 npm run build && npm run serve          # Worker + SPA on http://localhost:8787
 npm run lint && npm test                # tsc -b; vitest + voice gate
-npm run test:security                   # 110 checks, needs the server running
+npm run test:security                   # 140 checks, needs the server running
 node tests/security/run.mjs https://qr-dev.amhazing.com   # same suite, deployed (DB checks skip)
 npm run e2e                             # Playwright drive; screenshots in e2e/shots/
 ```
@@ -92,14 +100,14 @@ it).
 ## Migrations
 
 `migrations/` via `npx wrangler d1 migrations apply <db> --remote [--env production]`.
-Highest in the repo: **0003** (the number to claim from, not what remote has;
+Highest in the repo: **0004** (the number to claim from, not what remote has;
 `wrangler d1 migrations list <db> --remote` is the only authority). 0001 was
 written from `getAuthTables()` of better-auth 1.7.28 by
 `scripts/auth-schema.mjs`: regenerate and diff on any Better Auth upgrade.
 
 ## Hot shared files
 
-`worker/auth.ts`, `worker/index.ts`, `tests/security/run.mjs`, `migrations/`,
+`worker/auth.ts`, `worker/index.ts`, `worker/mcp.ts`, `tests/security/run.mjs`, `migrations/`,
 `package.json`, `docs/changelog.md`. Devlog entries are fragments in
 `docs/devlog/`.
 
@@ -149,6 +157,11 @@ plain, no exclamation marks.
 - **`fetch` resolves `..` before it sends.** A traversal probe written as
   `/api/share/../../api/me` tested `/api/me`. Encode the slashes (`%2F`) to
   reach the route under test.
+- **The asset server rewrites `/@name` to `/%40name` with a 307.** Left
+  alone, a shared address changes in the bar and production's noindex rule
+  misses it. The Worker serves the app shell itself for `/@*` and `/%40*`
+  (both in production's `run_worker_first`), and T18 fetches with
+  `redirect: "manual"` so a redirect fails the check.
 - **Locally, check production-only behaviour with a second server**:
   `npx wrangler dev --port 8790 --local-upstream localhost:8790 --var
   ENVIRONMENT:production --var APP_URL:http://localhost:8790`, then

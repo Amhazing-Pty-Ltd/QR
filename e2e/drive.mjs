@@ -88,6 +88,53 @@ const input = (page) => page.getByRole("textbox", { name: "Web address", exact: 
   const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download PNG" }).click()]);
   check(dl.suggestedFilename() === "qr-example-com.png", "PNG download has a safe file name", dl.suggestedFilename());
 
+  // Your own logo: stays on this device, replaces the bulb, still scans.
+  {
+    const jpeg = await page.evaluate(() => {
+      const c = document.createElement("canvas");
+      c.width = 600;
+      c.height = 300;
+      const g = c.getContext("2d");
+      g.fillStyle = "#d22";
+      g.fillRect(0, 0, 600, 300);
+      g.fillStyle = "#13c";
+      g.beginPath();
+      g.arc(300, 150, 120, 0, Math.PI * 2);
+      g.fill();
+      return c.toDataURL("image/jpeg", 0.9).split(",")[1];
+    });
+    const sent = [];
+    const watch = (r) => r.method() !== "GET" && sent.push(`${r.method()} ${r.url()}`);
+    page.on("request", watch);
+    const fileInput = page.locator('input[type="file"]').first();
+    await fileInput.setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not an image") });
+    await page.getByText("Use a PNG, JPEG or WebP image.").waitFor();
+    check(true, "a file that isn't an image is refused");
+    await fileInput.setInputFiles({ name: "my-logo.jpg", mimeType: "image/jpeg", buffer: Buffer.from(jpeg, "base64") });
+    await page.getByText("Your logo is in the centre. It stays on this device.").waitFor();
+    await page.waitForTimeout(300);
+    const href = await page.locator("svg.qr-frame image").getAttribute("href");
+    check(/^data:image\/png;base64,/.test(href ?? "") && (await page.getByRole("switch", { name: /Your logo in the centre/ }).isChecked()), "your logo replaces the bulb in the preview");
+    check((await scanPreview(page)) === "https://example.com/hello", "with your own logo, the code still scans");
+    const stored = await page.evaluate(() => localStorage.getItem("qr.logo.v1") ?? "");
+    const dims = Buffer.from(stored.split(",")[1] ?? "", "base64");
+    check(dims.length > 24 && dims.readUInt32BE(16) === 256 && dims.readUInt32BE(20) === 256, "the logo is kept on the device as a 256 px PNG (re-encoded, so no EXIF)");
+    await page.screenshot({ path: `${SHOTS}/03b-own-logo.png` });
+    const [own] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "SVG", exact: true }).click()]);
+    const svgText = (await import("node:fs")).readFileSync(await own.path(), "utf8");
+    check(svgText.includes("data:image/png;base64,") && !svgText.includes("image/svg+xml;base64"), "the SVG download carries your logo, not the bulb");
+    await page.reload();
+    await page.getByRole("button", { name: "Style and size" }).click();
+    await page.getByRole("switch", { name: /Your logo in the centre/ }).waitFor();
+    check(true, "your logo is still there after a reload");
+    page.off("request", watch);
+    check(sent.length === 0, "the logo never left the browser (no uploads while choosing or using it)", sent.join("; "));
+    await page.getByRole("button", { name: "Use the bulb" }).click();
+    await page.getByRole("switch", { name: /bulb in the centre/ }).waitFor();
+    check((await page.evaluate(() => localStorage.getItem("qr.logo.v1"))) === null, "Use the bulb removes your logo from the device");
+    if ((await input(page).inputValue()) === "") await input(page).fill("example.com/hello");
+  }
+
   // Dangerous schemes never become a code.
   await input(page).fill("javascript:alert(document.cookie)");
   await page.getByText("Only http and https addresses").waitFor();
@@ -212,44 +259,82 @@ const input = (page) => page.getByRole("textbox", { name: "Web address", exact: 
   await page.getByText(evil, { exact: true }).waitFor({ state: "detached" });
   check(true, "a code can be deleted");
 
-  // Share a code, open the link as a stranger, then stop sharing.
+  // Share a code: a handle first, then a short name, then switch it on. A
+  // stranger opens the handle's page, filters, opens the code; then it's unshared.
+  const handle = `e2e-${Math.random().toString(16).slice(2, 10)}`;
   await page.getByRole("button", { name: "Share My site", exact: true }).click();
   const shareDlg = page.getByRole("dialog", { name: "Share “My site”" });
+  await shareDlg.getByText("Choose a handle in your profile first").waitFor();
+  await page.waitForTimeout(400); // let the previous dialog finish fading out
+  await page.screenshot({ path: `${SHOTS}/10-share-needs-handle.png` });
+  await shareDlg.getByRole("button", { name: "Choose a handle" }).click();
+  const profDlg = page.getByRole("dialog", { name: "Your profile" });
+  const handleBox = profDlg.getByRole("textbox", { name: "Public handle", exact: true });
+  await handleBox.fill("Admin");
+  await profDlg.getByRole("button", { name: "Save profile" }).click();
+  check(await profDlg.getByText("That handle is reserved").first().isVisible(), "a reserved handle is refused in the profile");
+  await handleBox.fill(`@${handle.toUpperCase()}`);
+  check(await profDlg.getByText(`/@${handle}`).first().isVisible(), "the profile previews the public address, lower-cased");
+  await profDlg.getByRole("button", { name: "Save profile" }).click();
+  await profDlg.getByText("Profile saved.").waitFor();
+  check((await profDlg.getByRole("switch", { name: "Share new codes by default" }).isChecked()) === false, "share-by-default is off unless switched on");
+  await page.screenshot({ path: `${SHOTS}/11-profile-handle.png` });
+  await page.keyboard.press("Escape");
+  await profDlg.waitFor({ state: "detached" });
+
+  await page.getByRole("button", { name: "Share My site", exact: true }).click();
+  const shareSwitch = shareDlg.getByRole("switch", { name: "Share this code" });
+  await shareSwitch.waitFor();
+  check((await shareSwitch.isChecked()) === false, "a code is not shared until switched on");
+  const nameBox = shareDlg.getByRole("textbox", { name: "Short name in the address", exact: true });
+  check((await nameBox.inputValue()) === "my-site", "the short name starts from the label", await nameBox.inputValue());
+  await nameBox.fill("Mine");
   await shareDlg.getByRole("checkbox", { name: /Show my display name/ }).check();
-  await shareDlg.getByRole("button", { name: "Create link" }).click();
+  await shareSwitch.click();
   const linkBox = shareDlg.getByRole("textbox", { name: "Link", exact: true });
   await linkBox.waitFor();
   const link = await linkBox.inputValue();
-  check(/\/s\/[A-Za-z0-9_-]{24}$/.test(link), "sharing gives a /s/ link with a long random part", link);
+  check(link === `${BASE}/@${handle}/mine`, "sharing gives an address you can say out loud: /@handle/name", link);
   await shareDlg.getByRole("button", { name: "Copy link" }).click();
   await shareDlg.getByText("Link copied").waitFor();
-  check((await page.evaluate(() => navigator.clipboard.readText())) === link, "Copy link puts the link on the clipboard");
-  await page.screenshot({ path: `${SHOTS}/10-share-dialog.png` });
+  check((await page.evaluate(() => navigator.clipboard.readText())) === link, "Copy link puts the address on the clipboard");
+  await page.screenshot({ path: `${SHOTS}/12-share-dialog.png` });
   await shareDlg.getByRole("button", { name: "Done" }).click();
   check(await page.getByText("Shared", { exact: true }).isVisible(), "a shared code is badged in the list");
 
   {
     const { ctx: sctx, page: spage } = await session("stranger", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-    const res = await spage.goto(link);
-    check(/noindex/.test(res.headers()["x-robots-tag"] ?? ""), "the shared page is noindex");
+    const listRes = await spage.goto(`${BASE}/@${handle}`);
+    check(listRes.status() === 200 && /noindex/.test(listRes.headers()["x-robots-tag"] ?? ""), "the handle's page loads without a redirect and is noindex");
+    await spage.getByRole("heading", { level: 1, name: `@${handle}` }).waitFor();
+    check((await spage.getByRole("link", { name: "My site" }).count()) === 1 && !(await spage.content()).includes("example.com/first"), "the handle's page lists only the shared code");
+    await spage.getByRole("searchbox", { name: "Filter shared codes" }).fill("nothing-like-this");
+    check(await spage.getByText("No codes match").isVisible(), "the handle's page has a working filter");
+    await spage.getByRole("searchbox", { name: "Filter shared codes" }).fill("site");
+    await spage.screenshot({ path: `${SHOTS}/13-handle-page-phone.png`, fullPage: true });
+    await spage.getByRole("link", { name: "My site" }).click();
     await spage.getByRole("heading", { level: 1, name: "My site" }).waitFor();
-    check(await spage.getByText("Shared by Tester", { exact: true }).isVisible(), "the stranger sees the chosen display name");
+    check(spage.url() === link, "a listed code opens at its own address");
+    check(await spage.getByText("Shared by Tester").isVisible(), "the stranger sees the chosen display name");
     check((await scanPreview(spage)) === "https://example.com/second", "the shared code scans back to its address");
     check(await spage.getByRole("link", { name: "https://example.com/second" }).isVisible(), "the address is shown as a link the visitor chooses to follow");
     check(spage.url() === link, "the shared page never redirects on its own");
     check(await spage.getByText("We don't check where codes lead").isVisible(), "the shared page warns that codes aren't checked");
     check(!(await spage.content()).includes("demo-"), "the shared page carries no account email");
-    await spage.screenshot({ path: `${SHOTS}/11-shared-phone.png`, fullPage: true });
+    await spage.screenshot({ path: `${SHOTS}/14-shared-phone.png`, fullPage: true });
 
     await page.getByRole("button", { name: "Share My site", exact: true }).click();
-    await shareDlg.getByRole("button", { name: "Stop sharing" }).click();
-    await shareDlg.getByRole("button", { name: "Create link" }).waitFor();
+    await shareSwitch.click();
+    await linkBox.waitFor({ state: "detached" });
     await shareDlg.getByRole("button", { name: "Done" }).click();
     expected = [/status of 404/];
     await spage.reload();
-    await spage.getByRole("heading", { level: 1, name: "This link doesn't work" }).waitFor();
-    check(true, "after Stop sharing, the link shows \"This link doesn't work\"");
-    await spage.screenshot({ path: `${SHOTS}/12-share-revoked.png` });
+    await spage.getByRole("heading", { level: 1, name: "This code isn't shared" }).waitFor();
+    check(true, "after switching sharing off, the address says \"This code isn't shared\"");
+    await spage.screenshot({ path: `${SHOTS}/15-share-off.png` });
+    await spage.goto(`${BASE}/@${handle}`);
+    await spage.getByRole("heading", { level: 1, name: "Nothing shared here" }).waitFor();
+    check(true, "with nothing shared, the handle's page lists nothing");
     expected = [];
     await sctx.close();
   }
@@ -261,7 +346,7 @@ const input = (page) => page.getByRole("textbox", { name: "Web address", exact: 
   await prof.locator('input[type="file"]').setInputFiles(await exp.path());
   await prof.getByText("Added 1 code. 1 was already here.").waitFor();
   check(true, "restoring a download adds what's missing and skips what's there");
-  await page.screenshot({ path: `${SHOTS}/13-restore.png` });
+  await page.screenshot({ path: `${SHOTS}/16-restore.png` });
   await page.keyboard.press("Escape");
   await prof.waitFor({ state: "detached" });
   const main = page.locator("#main");
@@ -277,7 +362,7 @@ const input = (page) => page.getByRole("textbox", { name: "Web address", exact: 
   check(await main.getByText(evil, { exact: true }).isVisible(), "the filter matches the address too");
   await filter.fill("nothing-like-this");
   await page.getByText("No codes match").waitFor();
-  await page.screenshot({ path: `${SHOTS}/14-filter.png` });
+  await page.screenshot({ path: `${SHOTS}/17-filter.png` });
   await filter.press("Escape");
   check((await filter.inputValue()) === "" && (await main.getByText("My site", { exact: true }).isVisible()), "Escape clears the filter");
 

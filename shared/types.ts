@@ -15,10 +15,10 @@ export type PngSize = (typeof PNG_SIZES)[number];
 /** The Amhazing bulb is on by default, which needs the highest error correction. */
 export const DEFAULT_STYLE: QrStyle = { fg: "#000000", bg: "#ffffff", ecc: "H", logo: true, size: 1024 };
 
-/** A code's public share link, if the owner switched one on. */
+/** A code its owner has chosen to share at /@handle/name. */
 export interface CodeShare {
-  /** The secret part of the link: /s/<slug>. Anyone holding it can view the code. */
-  slug: string;
+  /** The short name in the address. */
+  name: string;
   /** Show the owner's display name on the shared page (off unless they tick it). */
   showName: boolean;
 }
@@ -32,8 +32,10 @@ export interface SavedCode {
   share: CodeShare | null;
 }
 
-/** What an anonymous visitor to /s/<slug> gets: a view model, never a row. */
+/** What anyone visiting /@handle/name gets: a view model, never a row. */
 export interface SharedCodeView {
+  handle: string;
+  name: string;
   label: string;
   url: string;
   style: QrStyle;
@@ -41,8 +43,19 @@ export interface SharedCodeView {
   sharedBy: string | null;
 }
 
+/** /@handle: the codes that person has chosen to share, and nothing else. */
+export interface SharedListView {
+  handle: string;
+  style: QrStyle;
+  codes: { name: string; label: string; url: string }[];
+}
+
 export interface Profile {
   displayName: string;
+  /** Public handle for shared codes (lower case), or null if none chosen. */
+  handle: string | null;
+  /** Share each newly saved code straight away (needs a handle). Off by default. */
+  shareByDefault: boolean;
   defaultCodeId: string | null;
   style: QrStyle;
 }
