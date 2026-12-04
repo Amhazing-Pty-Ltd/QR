@@ -114,8 +114,8 @@ function rulesForAllCrawlers(text) {
   return rules;
 }
 
-/** A well-formed share slug nobody was given. */
-const randomSlug = () => Buffer.from(crypto.getRandomValues(new Uint8Array(18))).toString("base64url");
+/** A well-formed handle nobody has (well-formed, so it reaches the database). */
+const randomHandle = (prefix = "t") => `${prefix}-${Buffer.from(crypto.getRandomValues(new Uint8Array(6))).toString("hex")}`;
 
 const noLeak = (text) => !/D1_ERROR|SQLITE|at [\w.]+ \(|node_modules|stack/i.test(text);
 
@@ -207,12 +207,13 @@ if ((await new Agent("cfg").req("GET", "/api/auth-config")).data?.demo !== true)
   const robots = await (await fetch(`${BASE}/robots.txt`)).text();
   const all = rulesForAllCrawlers(robots);
   check(all.includes("disallow: /api/") && !all.includes("disallow: /"), "T17", "robots.txt keeps crawlers out of /api only", all.join("; "));
-  // Share links, read-only: a made-up slug is a plain 404 with no index tag
-  // dropped, and shared pages carry noindex even though the rest of the site doesn't.
-  const fake = await anon.req("GET", `/api/share/${randomSlug()}`);
-  check(fake.status === 404 && fake.data?.error === "Not found." && /noindex/.test(fake.headers.get("x-robots-tag") ?? ""), "T18", "an unknown share link is a plain 404, kept out of search", `${fake.status} ${fake.text}`);
-  const sharePage = await fetch(`${BASE}/s/${randomSlug()}`);
-  check(sharePage.status === 200 && /noindex/.test(sharePage.headers.get("x-robots-tag") ?? ""), "T18", "shared-code pages carry X-Robots-Tag: noindex in production too");
+  // Shared codes, read-only: a made-up handle is a plain 404 kept out of
+  // search, and shared pages carry noindex even though the rest of the site doesn't.
+  const fake = await anon.req("GET", `/api/share/${randomHandle()}`);
+  const fakeOne = await anon.req("GET", `/api/share/${randomHandle()}/menu`);
+  check(fake.status === 404 && fake.data?.error === "Not found." && fake.text === fakeOne.text && /noindex/.test(fake.headers.get("x-robots-tag") ?? ""), "T18", "an unknown handle or shared code is a plain 404, kept out of search", `${fake.status} ${fake.text}`);
+  const sharePages = await Promise.all([`/@${randomHandle()}`, `/@${randomHandle()}/menu`].map((p) => fetch(`${BASE}${p}`, { redirect: "manual" })));
+  check(sharePages.every((r) => r.status === 200 && /noindex/.test(r.headers.get("x-robots-tag") ?? "")), "T18", "shared-code pages answer 200 at the address as typed (no redirect) and carry noindex in production too");
   for (const id of ["T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T16", "T19"]) skip(id, "signed-in checks", "need demo sign-in; run against dev");
   console.log(`\n${passes} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);
@@ -441,81 +442,130 @@ if (LOCAL) {
   } else skip("T16", "sign-in rate limit per address", "the client's address isn't fixed from here; checked locally");
 }
 
-// ------------------------------------------------------------ T18 share links
-// The slug is the credential. Everything else about a shared code is fixed by
-// the owner's choices: one code, its label and address, and a name only if
-// they ticked the box.
+// ------------------------------------------------------------ T18 shared codes
+// Sharing is public by the owner's choice: /@handle lists their shared codes
+// and /@handle/name shows one. The controls are that nothing is shared until
+// the owner switches it on for that code, that only the owner can switch it,
+// and that the public view carries nothing but what they chose to publish.
 {
   const carol = new Agent("carol");
   const dave = new Agent("dave");
   await carol.demo();
   await dave.demo();
-  await carol.req("PUT", "/api/me/profile", { json: { displayName: "Carol C" } });
+  const anon = new Agent("anon-share");
+  const get = (path) => anon.req("GET", `/api/share/${path}`);
+  const handle = randomHandle("carol");
+
+  const before = (await carol.req("GET", "/api/me")).data.profile;
+  check(before.handle === null && before.shareByDefault === false, "T18", "a new account has no handle and doesn't share by default");
   const made = await carol.req("POST", "/api/codes", { json: { label: "Carol's menu", url: "https://example.com/menu" } });
   const other = await carol.req("POST", "/api/codes", { json: { label: "Carol unshared", url: "https://example.com/private-carol" } });
   const id = made.data.id;
-  check(made.data.share === null, "T18", "a new code is not shared until its owner says so");
+  check(made.data.share === null && other.data.share === null, "T18", "a new code is not shared until its owner says so");
+  const noHandle = await carol.req("PUT", `/api/codes/${id}/share`, { json: {} });
+  check(noHandle.status === 409 && (await carol.req("GET", "/api/codes")).data.every((c) => c.share === null), "T18", "sharing needs a handle first", `${noHandle.status}`);
+
+  // Handles: shape, reserved words, one owner each.
+  const bad = await Promise.all(["ab", "-x-", "has space", "a".repeat(31), "admin", "Amhazing", 42].map((h) => carol.req("PUT", "/api/me/profile", { json: { handle: h } })));
+  check(bad.every((r) => r.status === 400 && noLeak(r.text)), "T18", "malformed and reserved handles are refused", bad.map((r) => r.status).join(","));
+  const set = await carol.req("PUT", "/api/me/profile", { json: { handle: `@${handle.toUpperCase()}`, displayName: "Carol C" } });
+  check(set.status === 200 && set.data.handle === handle, "T18", "a handle is stored lower-case, without the @", `${set.status} ${set.text.slice(0, 120)}`);
+  const grab = await dave.req("PUT", "/api/me/profile", { json: { handle: handle.toUpperCase() } });
+  check(grab.status === 409 && noLeak(grab.text) && (await dave.req("GET", "/api/me")).data.profile.handle === null, "T18", "Dave can't take Carol's handle, in any case", `${grab.status}`);
+  const contested = randomHandle("race");
+  const race = await Promise.all([carol, dave].map((u) => u.req("PUT", "/api/me/profile", { json: { handle: contested } })));
+  check(race.map((r) => r.status).sort().join(",") === "200,409", "T18", "two people claiming one handle at once: exactly one gets it", race.map((r) => r.status).join(","));
+  await carol.req("PUT", "/api/me/profile", { json: { handle } });
+  await dave.req("PUT", "/api/me/profile", { json: { handle: null } });
+
+  // A handle on its own publishes nothing.
+  const empty = await get(handle);
+  const nobody = await get(randomHandle());
+  check(empty.status === 404 && empty.text === nobody.text, "T18", "a handle with nothing shared looks exactly like no handle at all");
 
   const on = await carol.req("PUT", `/api/codes/${id}/share`, { json: {} });
-  const slug = on.data?.share?.slug ?? "";
-  check(on.status === 200 && /^[A-Za-z0-9_-]{24}$/.test(slug) && on.data.share.showName === false, "T18", "sharing makes a 24-character random link, name hidden by default", `${on.status} ${on.text}`);
-  const again = await carol.req("PUT", `/api/codes/${id}/share`, { json: { showName: false } });
-  check(again.data?.share?.slug === slug, "T18", "changing the share settings keeps the same link");
-
-  const anon = new Agent("anon-share");
-  const view = await anon.req("GET", `/api/share/${slug}`);
-  check(view.status === 200 && JSON.stringify(Object.keys(view.data ?? {}).sort()) === JSON.stringify(["label", "sharedBy", "style", "url"]), "T18", "an anonymous visitor gets exactly label, url, style and sharedBy", Object.keys(view.data ?? {}).join(","));
+  check(on.status === 200 && on.data?.share?.name === "carol-s-menu" && on.data.share.showName === false, "T18", "sharing takes a short name from the label, display name hidden", `${on.status} ${on.text.slice(0, 160)}`);
+  const view = await get(`${handle}/carol-s-menu`);
+  check(view.status === 200 && JSON.stringify(Object.keys(view.data ?? {}).sort()) === JSON.stringify(["handle", "label", "name", "sharedBy", "style", "url"]), "T18", "a shared code carries exactly handle, name, label, url, style and sharedBy", Object.keys(view.data ?? {}).join(","));
   check(view.data?.sharedBy === null && view.data?.url === "https://example.com/menu", "T18", "no name is shown unless the owner opts in");
-  check(!view.text.includes(id) && !view.text.includes(carol.email) && !view.text.includes("Demo visitor") && !/createdAt|user/i.test(view.text), "T18", "the shared view carries no ids, email, account name or timestamps");
-  check(/no-store/.test(view.headers.get("cache-control") ?? "") && /noindex/.test(view.headers.get("x-robots-tag") ?? ""), "T18", "shared views are no-store and noindex");
-  check(!view.text.includes("private-carol"), "T18", "a link shows one code, never the owner's others");
+  const list = await get(handle);
+  const itemKeys = (list.data?.codes ?? []).map((c) => Object.keys(c).sort().join(","));
+  check(list.status === 200 && JSON.stringify(Object.keys(list.data ?? {}).sort()) === JSON.stringify(["codes", "handle", "style"]) && itemKeys.length === 1 && itemKeys[0] === "label,name,url", "T18", "the handle's page lists name, label and url of shared codes only", `${list.status} ${itemKeys.join("|")}`);
+  for (const r of [view, list]) {
+    check(!r.text.includes(id) && !r.text.includes(carol.email) && !r.text.includes("Demo visitor") && !/createdAt|user/i.test(r.text) && !r.text.includes("private-carol"), "T18", "public views carry no ids, email, account name, timestamps or unshared codes");
+    check(/no-store/.test(r.headers.get("cache-control") ?? "") && /noindex/.test(r.headers.get("x-robots-tag") ?? ""), "T18", "public views are no-store and noindex");
+  }
 
   const named = await carol.req("PUT", `/api/codes/${id}/share`, { json: { showName: true } });
-  const viewNamed = await anon.req("GET", `/api/share/${slug}`);
-  check(named.data?.share?.showName === true && viewNamed.data?.sharedBy === "Carol C", "T18", "opting in shows the chosen display name");
+  check(named.data?.share?.showName === true && named.data.share.name === "carol-s-menu" && (await get(`${handle}/carol-s-menu`)).data?.sharedBy === "Carol C", "T18", "opting in shows the chosen display name and keeps the address");
   const badFlag = await carol.req("PUT", `/api/codes/${id}/share`, { json: { showName: "yes" } });
-  check(badFlag.status === 400, "T18", "showName must be a real boolean", `${badFlag.status}`);
+  const badNames = await Promise.all(["", "Has Space", "../me", "a".repeat(41), 7].map((n) => carol.req("PUT", `/api/codes/${id}/share`, { json: { name: n } })));
+  check(badFlag.status === 400 && badNames.every((r) => r.status === 400), "T18", "bad short names and flags are refused", `${badFlag.status} ${badNames.map((r) => r.status).join(",")}`);
+  const clash = await carol.req("PUT", `/api/codes/${other.data.id}/share`, { json: { name: "carol-s-menu" } });
+  check(clash.status === 409 && (await carol.req("GET", "/api/codes")).data.find((c) => c.id === other.data.id)?.share === null, "T18", "two of your codes can't share one address", `${clash.status}`);
+  const renamed = await carol.req("PUT", `/api/codes/${id}/share`, { json: { name: "Menu" } });
+  check(renamed.data?.share?.name === "menu" && (await get(`${handle}/carol-s-menu`)).status === 404 && (await get(`${handle}/menu`)).status === 200, "T18", "renaming moves the address; the old one answers 404");
 
-  // Someone else's code: same 404 as a code that doesn't exist.
+  // Only the owner can share, rename or stop.
   const steal = await dave.req("PUT", `/api/codes/${other.data.id}/share`, { json: {} });
   const ghost = await dave.req("PUT", "/api/codes/00000000000000000000000000000000/share", { json: {} });
   check(steal.status === 404 && steal.text === ghost.text, "T18", "Dave can't share Carol's code (404, same as no such code)", `${steal.status}`);
+  await dave.req("PUT", "/api/me/profile", { json: { handle: randomHandle("dave") } });
+  const stealWithHandle = await dave.req("PUT", `/api/codes/${id}/share`, { json: { name: "mine" } });
   const revokeOthers = await dave.req("DELETE", `/api/codes/${id}/share`);
-  check(revokeOthers.status === 404 && (await anon.req("GET", `/api/share/${slug}`)).status === 200, "T18", "Dave can't stop Carol's share", `${revokeOthers.status}`);
+  check(stealWithHandle.status === 404 && revokeOthers.status === 404 && (await get(`${handle}/menu`)).status === 200, "T18", "Dave can't rename or stop Carol's share", `${stealWithHandle.status} ${revokeOthers.status}`);
   const forged = await carol.req("PUT", `/api/codes/${other.data.id}/share`, { json: {}, origin: "https://evil.example" });
-  check(forged.status === 403, "T18", "a share from another site's page is refused (CSRF)", `${forged.status}`);
+  const forgedHandle = await carol.req("PUT", "/api/me/profile", { json: { handle: randomHandle() }, origin: "https://evil.example" });
+  check(forged.status === 403 && forgedHandle.status === 403, "T18", "sharing or changing the handle from another site's page is refused (CSRF)", `${forged.status} ${forgedHandle.status}`);
   const anonShare = await anon.req("PUT", `/api/codes/${id}/share`, { json: {} });
   check(anonShare.status === 401, "T18", "sharing needs a session", `${anonShare.status}`);
 
-  // Guessing: wrong, malformed and over-long slugs all look the same.
-  const answers = await Promise.all([randomSlug(), "short", `${slug}x`, "..%2F..%2Fapi%2Fme", "%27%20OR%201=1--", slug.toLowerCase() === slug ? slug.toUpperCase() : slug.toLowerCase()].map((s) => anon.req("GET", `/api/share/${s}`)));
-  check(answers.every((r) => r.status === 404 && r.text === answers[0].text && noLeak(r.text)), "T18", "unknown, malformed and case-changed slugs get identical 404s", answers.map((r) => r.status).join(","));
+  // Every miss looks the same.
+  const misses = await Promise.all(
+    [`${handle}/nope`, randomHandle(), `${randomHandle()}/menu`, `${handle.toUpperCase()}/menu`, "ab", `${handle}/..%2F..%2Fapi%2Fme`, "..%2F..%2Fapi%2Fme", `${handle}/%27%20OR%201=1--`, `${handle}/carol-unshared`].map(get),
+  );
+  check(misses.every((r) => r.status === 404 && r.text === misses[0].text && noLeak(r.text)), "T18", "unknown, unshared, malformed and traversal addresses get identical 404s", misses.map((r) => r.status).join(","));
+  const pages = await Promise.all([`/@${handle}`, `/@${handle}/menu`, `/%40${handle}/menu`].map((p) => fetch(`${BASE}${p}`, { redirect: "manual" })));
+  check(pages.every((r) => r.status === 200 && /noindex/.test(r.headers.get("x-robots-tag") ?? "") && /text\/html/.test(r.headers.get("content-type") ?? "")), "T18", "the shared pages answer 200 as typed (no redirect) and are noindex", pages.map((r) => r.status).join(","));
 
-  const pageTag = (await fetch(`${BASE}/s/${slug}`)).headers.get("x-robots-tag") ?? "";
-  check(/noindex/.test(pageTag), "T18", "the shared-code page itself is noindex");
+  // Share new codes by default: off unless switched on, and never without a handle.
+  const badDefault = await carol.req("PUT", "/api/me/profile", { json: { shareByDefault: "yes" } });
+  check(badDefault.status === 400, "T18", "shareByDefault must be a real boolean", `${badDefault.status}`);
+  await carol.req("PUT", "/api/me/profile", { json: { shareByDefault: true } });
+  const auto1 = await carol.req("POST", "/api/codes", { json: { label: "Menu", url: "https://example.com/m2" } });
+  check(auto1.data?.share?.name === "menu-2" && auto1.data.share.showName === false && (await get(`${handle}/menu-2`)).status === 200, "T18", "with share-by-default on, a new code is shared at a free name (menu-2)", auto1.text.slice(0, 160));
+  await carol.req("PUT", "/api/me/profile", { json: { shareByDefault: false } });
+  const auto2 = await carol.req("POST", "/api/codes", { json: { label: "Quiet", url: "https://example.com/q" } });
+  check(auto2.data?.share === null, "T18", "switched back off, new codes are private again");
 
-  // Revoke ends it; sharing again is a new link; deleting cascades.
-  const off = await carol.req("DELETE", `/api/codes/${id}/share`);
-  check(off.status === 200 && off.data?.share === null && (await anon.req("GET", `/api/share/${slug}`)).status === 404, "T18", "stop sharing: the link answers 404 at once");
-  const reshared = await carol.req("PUT", `/api/codes/${id}/share`, { json: {} });
-  const slug2 = reshared.data?.share?.slug;
-  check(slug2 && slug2 !== slug && (await anon.req("GET", `/api/share/${slug}`)).status === 404, "T18", "sharing again makes a new link; the old one stays dead");
+  // Stop sharing, change or clear the handle, delete: each takes the address down.
+  const off = await carol.req("DELETE", `/api/codes/${auto1.data.id}/share`);
+  check(off.status === 200 && off.data?.share === null && (await get(`${handle}/menu-2`)).status === 404 && !(await get(handle)).text.includes("m2"), "T18", "stop sharing: the address answers 404 and leaves the list at once");
+  const newHandle = randomHandle("carol");
+  await carol.req("PUT", "/api/me/profile", { json: { handle: newHandle } });
+  check((await get(`${handle}/menu`)).status === 404 && (await get(handle)).status === 404 && (await get(`${newHandle}/menu`)).status === 200, "T18", "changing the handle moves every address; the old ones answer 404");
+  await carol.req("PUT", "/api/me/profile", { json: { handle: "" } });
+  check((await get(`${newHandle}/menu`)).status === 404 && (await get(newHandle)).status === 404, "T18", "clearing the handle takes every shared code offline");
+  await carol.req("PUT", "/api/me/profile", { json: { handle: newHandle } });
   await carol.req("DELETE", `/api/codes/${id}`);
-  check((await anon.req("GET", `/api/share/${slug2}`)).status === 404, "T18", "deleting a code kills its link");
+  check((await get(`${newHandle}/menu`)).status === 404, "T18", "deleting a code takes its address down");
   if (LOCAL) check(sql(`SELECT COUNT(*) AS n FROM code_share WHERE code_id = '${id}'`)[0].n === 0, "T18", "database: no share row outlives its code");
 
-  const last = await carol.req("PUT", `/api/codes/${other.data.id}/share`, { json: {} });
-  const slug3 = last.data.share.slug;
+  await carol.req("PUT", `/api/codes/${other.data.id}/share`, { json: {} });
+  check((await get(`${newHandle}/carol-unshared`)).status === 200, "T18", "(setup) a last shared code");
   await carol.req("DELETE", "/api/me", { json: { confirm: "DELETE" } });
-  check((await anon.req("GET", `/api/share/${slug3}`)).status === 404, "T18", "deleting the account kills every link it made");
+  check((await get(`${newHandle}/carol-unshared`)).status === 404 && (await get(newHandle)).status === 404, "T18", "deleting the account takes every address down");
+  const reuse = await dave.req("PUT", "/api/me/profile", { json: { handle: newHandle } });
+  check(reuse.status === 200 && (await get(`${newHandle}/carol-unshared`)).status === 404, "T18", "a freed handle can be taken, and Carol's codes don't come with it");
   if (LOCAL) check(sql(`SELECT COUNT(*) AS n FROM code_share WHERE user_id = '${carol.id}'`)[0].n === 0, "T18", "database: no share row outlives its account");
+  await dave.req("PUT", "/api/me/profile", { json: { handle: null } });
 
-  // Guessing at speed: the public route is limited per address.
+  // Scraping at speed: the public routes are limited per address.
   if (LOCAL) {
     const guesser = new Agent("guesser", `203.0.113.${Math.floor(Math.random() * 200) + 20}`);
     let hit = 0;
     for (let n = 1; n <= 130 && !hit; n += 10) {
-      const batch = await Promise.all(Array.from({ length: 10 }, () => guesser.req("GET", `/api/share/${randomSlug()}`)));
+      const batch = await Promise.all(Array.from({ length: 10 }, (_, i) => guesser.req("GET", `/api/share/${randomHandle()}${i % 2 ? "/menu" : ""}`)));
       for (const [i, r] of batch.entries()) if (r.status === 429) hit ||= n + i;
     }
     check(hit === 121, "T18", "share lookups are rate limited per address (120 a minute, exact locally)", hit ? `first 429 at ${hit}` : "no 429 in 130");
@@ -526,22 +576,24 @@ if (LOCAL) {
 // ------------------------------------------------------------ T19 restore from a data export
 // A restore only ever adds to the caller's own account, through the same
 // validation as a typed code. Ids, owners and share links in the file are
-// ignored, so a file can't reach into another account or re-open a link.
+// ignored, so a file can't reach into another account or publish anything.
 {
   const erin = new Agent("erin");
   await erin.demo();
   const dave = globalThis.dave;
   const daveCode = await dave.req("POST", "/api/codes", { json: { label: "Dave's", url: "https://example.com/dave" } });
+  const daveHandle = randomHandle("dave");
+  await dave.req("PUT", "/api/me/profile", { json: { handle: daveHandle } });
   const daveShare = await dave.req("PUT", `/api/codes/${daveCode.data.id}/share`, { json: {} });
   const daveExport = (await dave.req("GET", "/api/me/export")).data;
   check(Array.isArray(daveExport?.savedCodes) && daveExport.savedCodes.length === 1, "T19", "an export is the restore format", JSON.stringify(daveExport?.savedCodes?.length));
 
   const file = {
     ...daveExport,
-    profile: { displayName: "Erin E", style: { fg: "#112233", bg: "#ffffff", ecc: "Q", logo: false }, defaultCodeId: "file-id-2" },
+    profile: { displayName: "Erin E", handle: "erin-e", shareByDefault: true, style: { fg: "#112233", bg: "#ffffff", ecc: "Q", logo: false }, defaultCodeId: "file-id-2" },
     savedCodes: [
-      ...daveExport.savedCodes, // carries Dave's id and share slug
-      { id: "file-id-2", label: "Erin's site", url: "example.org/erin", user_id: dave.id ?? "x", userId: dave.id ?? "x", share: { slug: daveShare.data.share.slug, showName: true } },
+      ...daveExport.savedCodes, // carries Dave's id and his share
+      { id: "file-id-2", label: "Erin's site", url: "example.org/erin", user_id: dave.id ?? "x", userId: dave.id ?? "x", share: { name: daveShare.data.share.name, showName: true } },
       { id: "file-id-3", label: "Script", url: "javascript:alert(1)" },
       { id: "file-id-4", label: "<img src=x onerror=alert(1)>", url: "data:text/html,hi" },
       { id: "file-id-5", label: "", url: "https://example.org/nolabel" },
@@ -556,11 +608,12 @@ if (LOCAL) {
   check(mine.every((c) => /^https:\/\//.test(c.url)) && !mine.some((c) => /javascript|data:|onerror/.test(c.url + c.label)), "T19", "every restored code passed the normal URL and label checks");
   const erinsSite = mine.find((c) => c.label === "Erin's site");
   check(r.data.profile.displayName === "Erin E" && r.data.profile.style.ecc === "Q" && r.data.profile.defaultCodeId === erinsSite?.id, "T19", "the profile is restored and the default follows its code to the new id");
+  check(r.data.profile.handle === null && r.data.profile.shareByDefault === false, "T19", "a restore never sets a handle or switches on share-by-default");
 
   const daveAfter = (await dave.req("GET", "/api/codes")).data;
-  check(daveAfter.length === 1 && daveAfter[0].share?.slug === daveShare.data.share.slug, "T19", "the file's owner is untouched: Dave's code and link are still his");
-  const daveLink = await new Agent("anon-restore").req("GET", `/api/share/${daveShare.data.share.slug}`);
-  check(daveLink.data?.url === "https://example.com/dave" && daveLink.data?.sharedBy === null, "T19", "a slug in the file doesn't move Dave's link or change its settings");
+  check(daveAfter.length === 1 && daveAfter[0].share?.name === daveShare.data.share.name, "T19", "the file's owner is untouched: Dave's code and its share are still his");
+  const daveLink = await new Agent("anon-restore").req("GET", `/api/share/${daveHandle}/${daveShare.data.share.name}`);
+  check(daveLink.data?.url === "https://example.com/dave" && daveLink.data?.sharedBy === null, "T19", "a share in the file doesn't move Dave's address or change its settings");
   if (LOCAL) {
     const owners = sql(`SELECT DISTINCT user_id FROM saved_code WHERE user_id IN ('${erin.id}', '${dave.id}') AND url LIKE '%example.org%'`).map((x) => x.user_id);
     check(owners.length === 1 && owners[0] === erin.id, "T19", "database: every restored row belongs to the caller");

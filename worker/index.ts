@@ -1,8 +1,8 @@
 import { Hono } from "hono";
-import { DEMO_ACCOUNT_TTL_HOURS, DEMO_EMAIL_DOMAIN, SHARE_SLUG_PATTERN } from "../shared/limits";
+import { DEMO_ACCOUNT_TTL_HOURS, DEMO_EMAIL_DOMAIN, HANDLE_PATTERN, SHARE_NAME_PATTERN } from "../shared/limits";
 import type { AuthConfig } from "../shared/types";
 import { AUTH_HTTP_ALLOWLIST, createAuth, demoEnabled, googleEnabled } from "./auth";
-import { sharedView } from "./data";
+import { sharedList, sharedView } from "./data";
 import type { Env } from "./env";
 import { clientIp, HttpError, newId, rateLimit, type Vars } from "./lib";
 import { codes } from "./routes/codes";
@@ -99,15 +99,24 @@ app.post("/api/demo-login", async (c) => {
 });
 
 /**
- * A shared code, for anyone holding the link. The slug is the credential:
- * malformed, unknown and revoked all answer the same 404, and the shape is
- * checked before the database is asked anything. Rate-limited per address so
- * guessing at slugs is slow as well as hopeless (144 bits).
+ * Shared codes are public by their owner's choice: /@handle lists them and
+ * /@handle/name shows one. Nothing is shared until the owner turns it on for
+ * that code. Unknown handles, handles with nothing shared, unshared names and
+ * malformed input all answer the same 404, and the shape is checked before
+ * the database is asked anything. Rate-limited per address to slow scraping.
  */
-app.get("/api/share/:slug", async (c) => {
+app.get("/api/share/:handle", async (c) => {
   await rateLimit(c.env.RL_PUBLIC, `ip:${clientIp(c)}`);
-  const slug = c.req.param("slug");
-  const view = SHARE_SLUG_PATTERN.test(slug) ? await sharedView(c.env.DB, slug) : null;
+  const handle = c.req.param("handle");
+  const view = HANDLE_PATTERN.test(handle) ? await sharedList(c.env.DB, handle) : null;
+  if (!view) throw new HttpError(404, "Not found.");
+  return c.json(view);
+});
+
+app.get("/api/share/:handle/:name", async (c) => {
+  await rateLimit(c.env.RL_PUBLIC, `ip:${clientIp(c)}`);
+  const { handle, name } = c.req.param();
+  const view = HANDLE_PATTERN.test(handle) && SHARE_NAME_PATTERN.test(name) ? await sharedView(c.env.DB, handle, name) : null;
   if (!view) throw new HttpError(404, "Not found.");
   return c.json(view);
 });
@@ -133,10 +142,14 @@ export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext) {
     const { pathname } = new URL(req.url);
     if (pathname.startsWith("/api/") || pathname === "/robots.txt") return app.fetch(req, env, ctx);
-    const res = await env.ASSETS.fetch(req);
-    // In production only /s/* reaches here (see wrangler.jsonc run_worker_first):
-    // shared-code pages stay out of search. Off production, every page does.
-    if (env.ENVIRONMENT === "production" && !pathname.startsWith("/s/")) return res;
+    // Shared-code pages (/@handle, /@handle/name) get the app shell straight
+    // away. Left to the asset server, "@" is canonicalised to "%40" with a 307,
+    // which uglifies the address people were told to type.
+    const shared = pathname.startsWith("/@") || pathname.toLowerCase().startsWith("/%40");
+    const res = shared ? await env.ASSETS.fetch(new Request(new URL("/", req.url), req)) : await env.ASSETS.fetch(req);
+    // In production only shared pages reach here (see wrangler.jsonc
+    // run_worker_first) and they stay out of search. Off production, every page does.
+    if (env.ENVIRONMENT === "production" && !shared) return res;
     const out = new Response(res.body, res);
     out.headers.set("x-robots-tag", "noindex, nofollow");
     return out;

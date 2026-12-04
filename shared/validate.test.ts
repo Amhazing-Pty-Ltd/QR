@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_LABEL_LENGTH, MAX_URL_LENGTH } from "./limits";
-import { cleanDisplayName, cleanLabel, contrast, firstUrlIn, normaliseUrl, parseStyle, scanWarning } from "./validate";
+import { cleanDisplayName, cleanHandle, cleanLabel, cleanShareName, contrast, firstUrlIn, normaliseUrl, parseStyle, scanWarning, shareNameFrom } from "./validate";
 
 const ok = (r: { ok: boolean }) => r.ok;
 
@@ -104,5 +104,38 @@ describe("firstUrlIn", () => {
     expect(firstUrlIn("Look at this https://example.com/x?y=1 cool")).toBe("https://example.com/x?y=1");
     expect(firstUrlIn("nothing here")).toBeNull();
     expect(firstUrlIn(null)).toBeNull();
+  });
+});
+
+describe("cleanHandle", () => {
+  it("lower-cases and drops a leading @", () => {
+    expect(cleanHandle("  @Jo-Smith ")).toEqual({ ok: true, value: "jo-smith" });
+  });
+  it("refuses bad shapes", () => {
+    for (const bad of ["jo", "a".repeat(31), "-jo", "jo-", "jo--smith", "jo_smith", "jo smith", "jö", "jo/x", "..", 42, null]) {
+      expect(cleanHandle(bad).ok, String(bad)).toBe(false);
+    }
+  });
+  it("refuses reserved handles in any case", () => {
+    expect(cleanHandle("Amhazing").ok).toBe(false);
+    expect(cleanHandle("@ADMIN").ok).toBe(false);
+  });
+});
+
+describe("cleanShareName / shareNameFrom", () => {
+  it("accepts 1 to 40 characters", () => {
+    expect(cleanShareName("Menu")).toEqual({ ok: true, value: "menu" });
+    expect(cleanShareName("a".repeat(40)).ok).toBe(true);
+    expect(cleanShareName("a".repeat(41)).ok).toBe(false);
+    expect(cleanShareName("").ok).toBe(false);
+    expect(cleanShareName("../me").ok).toBe(false);
+  });
+  it("makes a valid name from any label", () => {
+    expect(shareNameFrom("Café menu (winter)")).toBe("cafe-menu-winter");
+    expect(shareNameFrom("!!!")).toBe("code");
+    expect(shareNameFrom("日本")).toBe("code");
+    const long = shareNameFrom("word ".repeat(30));
+    expect(long.length).toBeLessThanOrEqual(40);
+    for (const l of ["Café menu (winter)", "!!!", "word ".repeat(30), "  --x--  ", "A".repeat(80)]) expect(cleanShareName(shareNameFrom(l)).ok, l).toBe(true);
   });
 });
