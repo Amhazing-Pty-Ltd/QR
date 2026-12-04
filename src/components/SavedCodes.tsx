@@ -1,7 +1,8 @@
-import { ActionIcon, Alert, Anchor, Badge, Button, Card, Checkbox, Group, Modal, Stack, Text, TextInput, Title } from "@mantine/core";
+import { ActionIcon, Alert, Anchor, Badge, Button, Card, Checkbox, Group, Modal, Stack, Switch, Text, TextInput, Title } from "@mantine/core";
 import { IconCheck, IconCopy, IconLink, IconPencil, IconQrcode, IconSearch, IconShare, IconStar, IconStarFilled, IconTrash, IconX } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MAX_CODES_PER_USER, MAX_LABEL_LENGTH } from "../../shared/limits";
+import { MAX_CODES_PER_USER, MAX_LABEL_LENGTH, MAX_SHARE_NAME_LENGTH } from "../../shared/limits";
+import { cleanShareName, shareNameFrom } from "../../shared/validate";
 import type { QrStyle, SavedCode } from "../../shared/types";
 import { makeMatrix } from "../qr";
 import { QrPreview } from "./QrPreview";
@@ -16,12 +17,15 @@ interface Props {
   onDelete: (id: string) => Promise<void>;
   /** The owner's chosen display name ("" if none): the only name a shared page can show. */
   displayName: string;
-  onShare: (id: string, showName: boolean) => Promise<SavedCode>;
+  /** The owner's public handle, or null: sharing needs one. */
+  handle: string | null;
+  onOpenProfile: () => void;
+  onShare: (id: string, patch: { name?: string; showName?: boolean }) => Promise<SavedCode>;
   onUnshare: (id: string) => Promise<SavedCode>;
 }
 
 /** Every word of the query must appear in the label or the address, any case, any order. */
-export function filterCodes(codes: SavedCode[], query: string): SavedCode[] {
+export function filterCodes<T extends { label: string; url: string }>(codes: T[], query: string): T[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return codes;
   return codes.filter((c) => {
@@ -30,7 +34,8 @@ export function filterCodes(codes: SavedCode[], query: string): SavedCode[] {
   });
 }
 
-export const shareLink = (slug: string) => `${window.location.origin}/s/${slug}`;
+/** The public address of a shared code: /@handle/name. */
+export const shareLink = (handle: string, name: string) => `${window.location.origin}/@${handle}/${name}`;
 
 function Thumb({ url, style }: { url: string; style: QrStyle }) {
   try {
@@ -40,7 +45,7 @@ function Thumb({ url, style }: { url: string; style: QrStyle }) {
   }
 }
 
-export function SavedCodes({ codes, defaultId, style, onShow, onDefault, onEdit, onDelete, displayName, onShare, onUnshare }: Props) {
+export function SavedCodes({ codes, defaultId, style, onShow, onDefault, onEdit, onDelete, displayName, handle, onOpenProfile, onShare, onUnshare }: Props) {
   const [editing, setEditing] = useState<SavedCode | null>(null);
   const [deleting, setDeleting] = useState<SavedCode | null>(null);
   const [sharingId, setSharingId] = useState<string | null>(null);
@@ -121,7 +126,7 @@ export function SavedCodes({ codes, defaultId, style, onShow, onDefault, onEdit,
                     )}
                     {c.share && (
                       <Badge size="sm" variant="outline" color="gray" leftSection={<IconLink size={12} aria-hidden />}>
-                        Shared
+                        {handle ? "Shared" : "Shared, but no handle"}
                       </Badge>
                     )}
                   </Group>
@@ -223,6 +228,11 @@ export function SavedCodes({ codes, defaultId, style, onShow, onDefault, onEdit,
       <ShareModal
         code={sharing}
         displayName={displayName}
+        handle={handle}
+        onOpenProfile={() => {
+          setSharingId(null);
+          onOpenProfile();
+        }}
         onClose={() => {
           setSharingId(null);
           setError(null);
@@ -237,12 +247,16 @@ export function SavedCodes({ codes, defaultId, style, onShow, onDefault, onEdit,
 function ShareModal({
   code,
   displayName,
+  handle,
+  onOpenProfile,
   onClose,
   onShare,
   onUnshare,
 }: {
   code: SavedCode | null;
   displayName: string;
+  handle: string | null;
+  onOpenProfile: () => void;
   onClose: () => void;
   onShare: Props["onShare"];
   onUnshare: Props["onUnshare"];
@@ -250,23 +264,28 @@ function ShareModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
-  const [nameBeforeLink, setNameBeforeLink] = useState(false);
+  const [name, setName] = useState("");
+  const [showNameBefore, setShowNameBefore] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const opened = !!code;
   // Reset on open only (keying on the code too would wipe messages after each save).
   useEffect(() => {
-    if (opened) {
+    if (opened && code) {
       setError(null);
       setStatus("");
-      setNameBeforeLink(false);
+      setName(code.share?.name ?? shareNameFrom(code.label));
+      setShowNameBefore(false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened]);
 
-  const run = async (fn: () => Promise<unknown>) => {
+  const run = async (fn: () => Promise<SavedCode>) => {
     setBusy(true);
     setError(null);
     try {
-      await fn();
+      const updated = await fn();
+      // Show the name as stored ("Mine" is saved as "mine").
+      if (updated.share) setName(updated.share.name);
     } catch (e) {
       setError(e instanceof Error ? e.message : "That didn't work.");
     } finally {
@@ -282,7 +301,10 @@ function ShareModal({
     timer.current = setTimeout(() => setStatus(""), 2500);
   };
 
-  const link = code?.share ? shareLink(code.share.slug) : "";
+  const cleaned = cleanShareName(name);
+  const shared = !!code?.share && !!handle;
+  const link = handle && code?.share ? shareLink(handle, code.share.name) : "";
+  const preview = `${window.location.host}/@${handle ?? "handle"}/${cleaned.ok ? cleaned.value : "…"}`;
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(link);
@@ -300,12 +322,56 @@ function ShareModal({
     }
   };
   const noName = !displayName.trim();
+  const nameChanged = shared && cleaned.ok && cleaned.value !== code?.share?.name;
 
   return (
     <Modal opened={opened} onClose={onClose} title={code ? `Share “${code.label}”` : "Share"}>
-      {code && (
+      {code && !handle && (
         <Stack>
-          {code.share ? (
+          <Text>
+            Shared codes live at an address with your public handle, like {window.location.host}/@jo-smith/menu. Choose a handle in your profile
+            first. Nothing is shared until you switch it on for a code.
+          </Text>
+          <Group justify="flex-end">
+            <Button onClick={onOpenProfile}>Choose a handle</Button>
+            <Button variant="default" onClick={onClose}>
+              Cancel
+            </Button>
+          </Group>
+        </Stack>
+      )}
+      {code && handle && (
+        <Stack>
+          <Switch
+            label="Share this code"
+            description={shared ? `Listed on ${window.location.host}/@${handle}` : "Off: only you can see it."}
+            checked={shared}
+            disabled={busy || (!shared && !cleaned.ok)}
+            onChange={(e) => {
+              const on = e.currentTarget.checked;
+              void run(() => (on && cleaned.ok ? onShare(code.id, { name: cleaned.value, showName: showNameBefore && !noName }) : onUnshare(code.id)));
+            }}
+          />
+          <TextInput
+            label="Short name in the address"
+            description={preview}
+            value={name}
+            onChange={(e) => setName(e.currentTarget.value)}
+            error={name && !cleaned.ok ? cleaned.error : undefined}
+            maxLength={MAX_SHARE_NAME_LENGTH + 2}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            rightSectionWidth={nameChanged ? 70 : undefined}
+            rightSection={
+              nameChanged ? (
+                <Button size="compact-xs" loading={busy} onClick={() => cleaned.ok && void run(() => onShare(code.id, { name: cleaned.value }))}>
+                  Save
+                </Button>
+              ) : null
+            }
+          />
+          {shared && (
             <>
               <TextInput label="Link" value={link} readOnly onFocus={(e) => e.currentTarget.select()} spellCheck={false} />
               <Group gap="xs">
@@ -322,44 +388,29 @@ function ShareModal({
                 {status}
               </Text>
             </>
-          ) : (
-            <Text>
-              Make a link that shows this code and the address it opens. Anyone with the link can see them, without signing in. Nothing else in your
-              account is visible.
-            </Text>
           )}
           <Checkbox
             label={noName ? "Show my display name (set one under Profile and data first)" : `Show my display name, “${displayName.trim()}”`}
             description="Your Google name and email are never shown."
-            checked={code.share ? code.share.showName : nameBeforeLink}
+            checked={shared ? !!code.share?.showName : showNameBefore}
             disabled={noName || busy}
             onChange={(e) => {
               const v = e.currentTarget.checked;
-              if (code.share) void run(() => onShare(code.id, v));
-              else setNameBeforeLink(v);
+              if (shared) void run(() => onShare(code.id, { showName: v }));
+              else setShowNameBefore(v);
             }}
           />
-          {code.share && (
-            <Alert variant="light" color="gray">
-              Anyone you send it to can pass it on. Stop sharing and the link stops working straight away. Codes already printed or downloaded keep
-              working, because they hold the address itself.
-            </Alert>
-          )}
+          <Alert variant="light" color="gray">
+            {shared
+              ? "This code is public: anyone who knows or guesses the address can see it and where it leads. Switch sharing off and the address stops working straight away. Codes already printed or downloaded keep working, because they hold the address itself."
+              : "Sharing makes this code and the address it opens public at the address above, and lists it on your handle's page. Nothing else in your account is visible."}
+          </Alert>
           {error && (
             <Text c="red" size="sm" role="alert">
               {error}
             </Text>
           )}
           <Group justify="flex-end">
-            {code.share ? (
-              <Button color="red" variant="light" loading={busy} onClick={() => void run(() => onUnshare(code.id))}>
-                Stop sharing
-              </Button>
-            ) : (
-              <Button loading={busy} leftSection={<IconLink size={16} />} onClick={() => void run(() => onShare(code.id, nameBeforeLink && !noName))}>
-                Create link
-              </Button>
-            )}
             <Button variant="default" onClick={onClose}>
               Done
             </Button>

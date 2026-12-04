@@ -1,5 +1,5 @@
 // One client for every /api call: same-origin, JSON, errors as ApiError.
-import type { AuthConfig, ImportResult, MePayload, Profile, SavedCode, SharedCodeView } from "../shared/types";
+import type { AuthConfig, ImportResult, MePayload, Profile, SavedCode, SharedCodeView, SharedListView } from "../shared/types";
 
 export class ApiError extends Error {
   constructor(
@@ -30,9 +30,10 @@ export const client = {
   addCode: (label: string, url: string) => api<SavedCode>("/codes", { method: "POST", json: { label, url } }),
   editCode: (id: string, patch: { label?: string; url?: string }) => api<SavedCode>(`/codes/${encodeURIComponent(id)}`, { method: "PUT", json: patch }),
   deleteCode: (id: string) => api<{ ok: true }>(`/codes/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  shareCode: (id: string, showName: boolean) => api<SavedCode>(`/codes/${encodeURIComponent(id)}/share`, { method: "PUT", json: { showName } }),
+  shareCode: (id: string, patch: { name?: string; showName?: boolean }) => api<SavedCode>(`/codes/${encodeURIComponent(id)}/share`, { method: "PUT", json: patch }),
   unshareCode: (id: string) => api<SavedCode>(`/codes/${encodeURIComponent(id)}/share`, { method: "DELETE" }),
-  sharedCode: (slug: string) => api<SharedCodeView>(`/share/${encodeURIComponent(slug)}`),
+  sharedCode: (handle: string, name: string) => api<SharedCodeView>(`/share/${encodeURIComponent(handle)}/${encodeURIComponent(name)}`),
+  sharedList: (handle: string) => api<SharedListView>(`/share/${encodeURIComponent(handle)}`),
   saveProfile: (patch: Partial<Profile>) => api<Profile>("/me/profile", { method: "PUT", json: patch }),
   importData: (data: unknown) => api<ImportResult>("/me/import", { method: "POST", json: data }),
   deleteAccount: () => api<{ ok: true }>("/me", { method: "DELETE", json: { confirm: "DELETE" } }),

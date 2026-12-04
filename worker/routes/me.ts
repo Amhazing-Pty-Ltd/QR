@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import { DEMO_EMAIL_DOMAIN, MAX_CODES_PER_USER, MAX_IMPORT_BYTES } from "../../shared/limits";
 import type { ImportResult, MePayload } from "../../shared/types";
-import { cleanDisplayName, cleanLabel, normaliseUrl, parseStyle } from "../../shared/validate";
-import { getCode, listCodes, loadProfile, saveProfile } from "../data";
+import { cleanDisplayName, cleanHandle, cleanLabel, normaliseUrl, parseStyle } from "../../shared/validate";
+import { getCode, isUniqueClash, listCodes, loadProfile, saveProfile } from "../data";
 import type { Env } from "../env";
 import { HttpError, newId, now, rateLimit, readJson, type Vars } from "../lib";
 
@@ -37,7 +37,26 @@ me.put("/profile", async (c) => {
     else if (!(await getCode(c.env.DB, userId, body.defaultCodeId))) throw new HttpError(404, "Code not found.");
     else defaultCodeId = body.defaultCodeId;
   }
-  await saveProfile(c.env.DB, userId, { displayName: name.value, defaultCodeId, style: style.value });
+  // The handle is public (it's the address of your shared codes). null or ""
+  // clears it, which takes every shared code offline until you choose one.
+  let handle = current.handle;
+  if (body.handle !== undefined) {
+    if (body.handle === null || body.handle === "") handle = null;
+    else {
+      const clean = cleanHandle(body.handle);
+      if (!clean.ok) throw new HttpError(400, clean.error);
+      handle = clean.value;
+    }
+  }
+  if (body.shareByDefault !== undefined && typeof body.shareByDefault !== "boolean") throw new HttpError(400, "shareByDefault must be true or false.");
+  const shareByDefault = (body.shareByDefault as boolean | undefined) ?? current.shareByDefault;
+  try {
+    await saveProfile(c.env.DB, userId, { displayName: name.value, handle, shareByDefault, defaultCodeId, style: style.value });
+  } catch (e) {
+    // Same answer whether the handle is someone's or was taken a moment ago.
+    if (isUniqueClash(e)) throw new HttpError(409, "That handle is taken. Pick another.");
+    throw e;
+  }
   return c.json(await loadProfile(c.env.DB, userId));
 });
 
@@ -64,7 +83,7 @@ me.get("/export", async (c) => {
 /**
  * Restore from a file made by /export. It only ever ADDS: codes already in the
  * account stay as they are, and nothing is deleted. Every code goes through
- * the same validation as a typed one. Ids, share links and the account section
+ * the same validation as a typed one. Ids, sharing settings and the account section
  * in the file are ignored: new rows get new ids, and sharing is switched on
  * again by hand, so a file can never re-open a link the owner closed.
  */
@@ -121,6 +140,10 @@ me.post("/import", async (c) => {
   const style = fileProfile.style === undefined ? null : parseStyle(fileProfile.style);
   const mappedDefault = typeof fileProfile.defaultCodeId === "string" ? idFromFile.get(fileProfile.defaultCodeId) : undefined;
   await saveProfile(c.env.DB, userId, {
+    // Sharing is never restored: not the handle, not "share new codes", not
+    // any code's share. A file can't put anything back on the public web.
+    handle: current.handle,
+    shareByDefault: current.shareByDefault,
     // An empty name in the file never blanks the one you have now.
     displayName: name?.ok && name.value ? name.value : current.displayName,
     style: style?.ok ? style.value : current.style,

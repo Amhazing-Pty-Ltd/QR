@@ -1,8 +1,9 @@
-import { Alert, Button, Divider, FileButton, Group, Modal, Select, Stack, Text, TextInput } from "@mantine/core";
+import { Alert, Button, Divider, FileButton, Group, Modal, Select, Stack, Switch, Text, TextInput } from "@mantine/core";
 import { IconDownload, IconTrash, IconUpload } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { MAX_IMPORT_BYTES, MAX_NAME_LENGTH } from "../../shared/limits";
-import type { ImportResult, MePayload, QrStyle, SavedCode } from "../../shared/types";
+import type { ImportResult, MePayload, Profile, SavedCode, QrStyle } from "../../shared/types";
+import { cleanHandle } from "../../shared/validate";
 
 interface Props {
   opened: boolean;
@@ -10,7 +11,7 @@ interface Props {
   me: MePayload;
   codes: SavedCode[];
   currentStyle: QrStyle;
-  onSave: (patch: { displayName?: string; defaultCodeId?: string | null; style?: QrStyle }) => Promise<void>;
+  onSave: (patch: Partial<Profile>) => Promise<void>;
   onDeleteAccount: () => Promise<void>;
   /** Restore from a file made by "Download my data". */
   onImport: (data: unknown) => Promise<ImportResult>;
@@ -30,6 +31,8 @@ export function importSummary(r: ImportResult): string {
 export function ProfileModal({ opened, onClose, me, codes, currentStyle, onSave, onDeleteAccount, onImport }: Props) {
   const [name, setName] = useState(me.profile.displayName);
   const [defaultId, setDefaultId] = useState<string | null>(me.profile.defaultCodeId);
+  const [handle, setHandle] = useState(me.profile.handle ?? "");
+  const [shareByDefault, setShareByDefault] = useState(me.profile.shareByDefault);
   const [confirm, setConfirm] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -41,6 +44,8 @@ export function ProfileModal({ opened, onClose, me, codes, currentStyle, onSave,
     if (!opened) return;
     setName(me.profile.displayName);
     setDefaultId(me.profile.defaultCodeId);
+    setHandle(me.profile.handle ?? "");
+    setShareByDefault(me.profile.shareByDefault);
     setConfirm("");
     setMsg(null);
     setImportMsg(null);
@@ -82,13 +87,29 @@ export function ProfileModal({ opened, onClose, me, codes, currentStyle, onSave,
     }
   };
 
+  const host = window.location.host;
+  const handleCheck = handle.trim() ? cleanHandle(handle) : null;
+  const newHandle = handleCheck?.ok ? handleCheck.value : null;
+  const sharedCount = codes.filter((c) => c.share).length;
+  const handleChanging = (handle.trim() ? newHandle : null) !== me.profile.handle;
+  const save = () =>
+    run(
+      "save",
+      async () => {
+        if (handleCheck && !handleCheck.ok) throw new Error(handleCheck.error);
+        await onSave({ displayName: name, defaultCodeId: defaultId, handle: newHandle, shareByDefault: newHandle ? shareByDefault : false });
+        setHandle(newHandle ?? "");
+      },
+      "Profile saved.",
+    );
+
   return (
     <Modal opened={opened} onClose={onClose} title="Your profile" size="lg">
       <Stack>
         <Text size="sm" c="dimmed">
           Signed in as {me.user.email}
         </Text>
-        <TextInput label="Display name" description="Shown only to you, in the greeting." value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={MAX_NAME_LENGTH} />
+        <TextInput label="Display name" description="Shown in your greeting, and on a shared code only if you tick “show my display name” for it." value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={MAX_NAME_LENGTH} />
         <Select
           label="Default code"
           description="Shown when you open the app."
@@ -98,8 +119,38 @@ export function ProfileModal({ opened, onClose, me, codes, currentStyle, onSave,
           value={defaultId}
           onChange={setDefaultId}
         />
+        <TextInput
+          label="Public handle"
+          description={`Your shared codes live at ${host}/@${newHandle ?? "handle"}. Anyone can see it, so pick something you're happy to be public.`}
+          leftSection={<Text size="sm" c="dimmed" aria-hidden>@</Text>}
+          value={handle}
+          onChange={(e) => setHandle(e.currentTarget.value)}
+          error={handleCheck && !handleCheck.ok ? handleCheck.error : undefined}
+          maxLength={31}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+        />
+        {handleChanging && sharedCount > 0 && (
+          <Alert color="orange" variant="light" role="status">
+            {handle.trim()
+              ? `Changing your handle breaks the links you've sent for your ${sharedCount === 1 ? "shared code" : `${sharedCount} shared codes`}. Their new addresses use the new handle.`
+              : `Clearing your handle takes your ${sharedCount === 1 ? "shared code" : `${sharedCount} shared codes`} offline until you choose one again.`}
+          </Alert>
+        )}
+        <Switch
+          label="Share new codes by default"
+          description={
+            newHandle
+              ? `Off: new codes stay private until you share them. On: each code you save is public straight away at ${host}/@${newHandle}/…`
+              : "Needs a public handle. Off: new codes stay private until you share them."
+          }
+          checked={!!newHandle && shareByDefault}
+          disabled={!newHandle}
+          onChange={(e) => setShareByDefault(e.currentTarget.checked)}
+        />
         <Group>
-          <Button loading={busy === "save"} onClick={() => run("save", () => onSave({ displayName: name, defaultCodeId: defaultId }), "Profile saved.")}>
+          <Button loading={busy === "save"} onClick={() => void save()}>
             Save profile
           </Button>
           <Button variant="default" loading={busy === "style"} onClick={() => run("style", () => onSave({ style: currentStyle }), "Your current colours, bulb setting and PNG size are now your default.")}>
@@ -128,7 +179,7 @@ export function ProfileModal({ opened, onClose, me, codes, currentStyle, onSave,
         </Group>
         <Text size="xs" c="dimmed">
           Restoring adds the file's codes to this account and takes its display name and style. Nothing here is deleted, codes you already have are
-          skipped, and share links aren't restored: share again if you want to.
+          skipped, and nothing is shared: switch sharing on again for the codes you want public.
         </Text>
         {importMsg && (
           <Alert color={importMsg.ok ? "teal" : "red"} variant="light" role={importMsg.ok ? "status" : "alert"}>
