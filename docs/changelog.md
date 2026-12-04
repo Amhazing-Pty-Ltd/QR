@@ -19,6 +19,20 @@ All notable changes to QR. Format: [Keep a Changelog](https://keepachangelog.com
 - Security assessment method and threat model (`docs/security/`), the
   security suite (`npm run test:security`, T1–T17), unit tests, Playwright
   e2e drive, CI, CodeQL and a weekly dependency audit.
+- Share links: share one saved code at `/s/<random>`, optionally with your
+  display name, and stop sharing at any time. No public usernames. The page
+  shows the address and never redirects. Suite block T18.
+- Restore from a download: "Restore from a download" in Profile and data adds
+  the file's codes and settings, skipping duplicates, ignoring ids and share
+  links, within the 200-code limit. Suite block T19.
+- Quick filter on Your codes, by label or address.
+- PNG size is part of the saved default style.
+
+### Changed
+
+- The Amhazing bulb is on by default for new visitors and new profiles.
+- A PNG download is exactly the size picked (2048 used to come out 2009
+  pixels): whole-pixel modules, with the remainder added to the quiet zone.
 
 ### Deploy steps
 
@@ -30,3 +44,8 @@ by Harry the same day; Google accepts production's sign-in request. Still
 open:
 
 1. Add qr.amhazing.com to dash.amhazing.com's `shared/monitors.ts`.
+2. **Before the next ff:** apply migration 0003 (`code_share`) to production:
+   `npx wrangler d1 migrations apply qr-amhazing --remote --env production`.
+   Safe under the code now serving: a new table nothing in it reads.
+3. The next production deploy creates the `RL_PUBLIC` limiter (namespace
+   7313) from `wrangler.jsonc`; nothing to provision by hand.

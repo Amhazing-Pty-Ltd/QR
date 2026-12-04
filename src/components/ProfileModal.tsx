@@ -1,8 +1,8 @@
-import { Alert, Button, Divider, Group, Modal, Select, Stack, Text, TextInput } from "@mantine/core";
-import { IconDownload, IconTrash } from "@tabler/icons-react";
+import { Alert, Button, Divider, FileButton, Group, Modal, Select, Stack, Text, TextInput } from "@mantine/core";
+import { IconDownload, IconTrash, IconUpload } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
-import { MAX_NAME_LENGTH } from "../../shared/limits";
-import type { MePayload, QrStyle, SavedCode } from "../../shared/types";
+import { MAX_IMPORT_BYTES, MAX_NAME_LENGTH } from "../../shared/limits";
+import type { ImportResult, MePayload, QrStyle, SavedCode } from "../../shared/types";
 
 interface Props {
   opened: boolean;
@@ -12,14 +12,28 @@ interface Props {
   currentStyle: QrStyle;
   onSave: (patch: { displayName?: string; defaultCodeId?: string | null; style?: QrStyle }) => Promise<void>;
   onDeleteAccount: () => Promise<void>;
+  /** Restore from a file made by "Download my data". */
+  onImport: (data: unknown) => Promise<ImportResult>;
 }
 
-export function ProfileModal({ opened, onClose, me, codes, currentStyle, onSave, onDeleteAccount }: Props) {
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** One plain sentence about what a restore did. */
+export function importSummary(r: ImportResult): string {
+  const parts = [r.added ? `Added ${plural(r.added, "code", "codes")}.` : "No new codes to add."];
+  if (r.duplicates) parts.push(`${plural(r.duplicates, "was", "were")} already here.`);
+  if (r.invalid) parts.push(`Skipped ${plural(r.invalid, "entry that isn't", "entries that aren't")} a valid web address.`);
+  if (r.overLimit) parts.push(`Skipped ${r.overLimit} over the limit of codes you can keep.`);
+  return parts.join(" ");
+}
+
+export function ProfileModal({ opened, onClose, me, codes, currentStyle, onSave, onDeleteAccount, onImport }: Props) {
   const [name, setName] = useState(me.profile.displayName);
   const [defaultId, setDefaultId] = useState<string | null>(me.profile.defaultCodeId);
   const [confirm, setConfirm] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Reset the form when the modal OPENS only. Keying this on `me` as well
   // wiped the "saved" message the moment a save refreshed the profile.
@@ -29,8 +43,31 @@ export function ProfileModal({ opened, onClose, me, codes, currentStyle, onSave,
     setDefaultId(me.profile.defaultCodeId);
     setConfirm("");
     setMsg(null);
+    setImportMsg(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened]);
+
+  const restore = async (file: File) => {
+    setBusy("import");
+    setImportMsg(null);
+    try {
+      if (file.size > MAX_IMPORT_BYTES) throw new Error("That file is too large to be a QR data download.");
+      let data: unknown;
+      try {
+        data = JSON.parse(await file.text());
+      } catch {
+        throw new Error("That file isn't a QR data download.");
+      }
+      const r = await onImport(data);
+      setName(r.profile.displayName);
+      setDefaultId(r.profile.defaultCodeId);
+      setImportMsg({ ok: true, text: importSummary(r) });
+    } catch (e) {
+      setImportMsg({ ok: false, text: e instanceof Error ? e.message : "The restore didn't work." });
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const run = async (key: string, fn: () => Promise<void>, ok: string) => {
     setBusy(key);
@@ -65,7 +102,7 @@ export function ProfileModal({ opened, onClose, me, codes, currentStyle, onSave,
           <Button loading={busy === "save"} onClick={() => run("save", () => onSave({ displayName: name, defaultCodeId: defaultId }), "Profile saved.")}>
             Save profile
           </Button>
-          <Button variant="default" loading={busy === "style"} onClick={() => run("style", () => onSave({ style: currentStyle }), "Your current colours and settings are now your default style.")}>
+          <Button variant="default" loading={busy === "style"} onClick={() => run("style", () => onSave({ style: currentStyle }), "Your current colours, bulb setting and PNG size are now your default.")}>
             Use current style as default
           </Button>
         </Group>
@@ -77,9 +114,27 @@ export function ProfileModal({ opened, onClose, me, codes, currentStyle, onSave,
 
         <Divider label="Your data" labelPosition="left" />
         <Text size="sm">Download everything we hold about you: your name, email, profile and saved codes.</Text>
-        <Button component="a" href="/api/me/export" variant="default" leftSection={<IconDownload size={18} />} w="fit-content">
-          Download my data
-        </Button>
+        <Group gap="xs">
+          <Button component="a" href="/api/me/export" variant="default" leftSection={<IconDownload size={18} />}>
+            Download my data
+          </Button>
+          <FileButton accept="application/json,.json" onChange={(f) => f && void restore(f)}>
+            {(props) => (
+              <Button {...props} variant="default" leftSection={<IconUpload size={18} />} loading={busy === "import"}>
+                Restore from a download
+              </Button>
+            )}
+          </FileButton>
+        </Group>
+        <Text size="xs" c="dimmed">
+          Restoring adds the file's codes to this account and takes its display name and style. Nothing here is deleted, codes you already have are
+          skipped, and share links aren't restored: share again if you want to.
+        </Text>
+        {importMsg && (
+          <Alert color={importMsg.ok ? "teal" : "red"} variant="light" role={importMsg.ok ? "status" : "alert"}>
+            {importMsg.text}
+          </Alert>
+        )}
 
         <Divider label="Delete account" labelPosition="left" color="red" />
         <Text size="sm">

@@ -9,6 +9,10 @@ import { Generator } from "./components/Generator";
 import { ProfileModal } from "./components/ProfileModal";
 import { SavedCodes } from "./components/SavedCodes";
 import { PrivacyPage } from "./pages/Privacy";
+import { SharePage } from "./pages/Share";
+
+/** /s/<slug>: a shared code. The shape is checked here and again on the server. */
+const shareSlug = /^\/s\/([A-Za-z0-9_-]{24})\/?$/.exec(window.location.pathname)?.[1] ?? (window.location.pathname.startsWith("/s/") ? "invalid" : null);
 
 type Session = { kind: "loading" } | { kind: "signedOut" } | { kind: "signedIn"; me: MePayload };
 
@@ -151,6 +155,8 @@ export function App() {
         <Container size="sm" px={0}>
           {privacy ? (
             <PrivacyPage />
+          ) : shareSlug ? (
+            <SharePage slug={shareSlug} />
           ) : (
             <Stack gap="md">
               {me ? (
@@ -207,6 +213,17 @@ export function App() {
                     const updated = await client.editCode(id, { label, url });
                     setCodes((cs) => cs.map((c) => (c.id === id ? updated : c)));
                   }}
+                  displayName={me.profile.displayName}
+                  onShare={async (id, showName) => {
+                    const updated = await client.shareCode(id, showName);
+                    setCodes((cs) => cs.map((c) => (c.id === id ? updated : c)));
+                    return updated;
+                  }}
+                  onUnshare={async (id) => {
+                    const updated = await client.unshareCode(id);
+                    setCodes((cs) => cs.map((c) => (c.id === id ? updated : c)));
+                    return updated;
+                  }}
                   onDelete={async (id) => {
                     await client.deleteCode(id);
                     setCodes((cs) => cs.filter((c) => c.id !== id));
@@ -249,6 +266,13 @@ export function App() {
           onSave={async (patch) => {
             const profile = await client.saveProfile(patch);
             setSession({ kind: "signedIn", me: { ...me, profile } });
+          }}
+          onImport={async (data) => {
+            const r = await client.importData(data);
+            setCodes(await client.codes());
+            setSession({ kind: "signedIn", me: { ...me, profile: r.profile } });
+            setStyle(r.profile.style);
+            return r;
           }}
           onDeleteAccount={async () => {
             await client.deleteAccount();

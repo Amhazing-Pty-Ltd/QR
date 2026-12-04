@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import { SHARE_SLUG_BYTES } from "../shared/limits";
 import type { Auth } from "./auth";
 import type { Env } from "./env";
 
@@ -27,12 +28,22 @@ export function newId(): string {
   return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
+/**
+ * A share-link slug: 18 bytes from the CSPRNG as base64url (24 characters,
+ * 144 bits). Unlike a row id, this one IS the credential: holding it is what
+ * lets a stranger see the code, so it must be unguessable.
+ */
+export function newSlug(): string {
+  const b = crypto.getRandomValues(new Uint8Array(SHARE_SLUG_BYTES));
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 /** JSON body or a 400/415. Never trust content-type to match the body. */
-export async function readJson(c: AppContext): Promise<Record<string, unknown>> {
+export async function readJson(c: AppContext, maxBytes = 16_384): Promise<Record<string, unknown>> {
   const type = c.req.header("content-type") ?? "";
   if (!type.toLowerCase().startsWith("application/json")) throw new HttpError(415, "Send JSON.");
   const text = await c.req.text();
-  if (text.length > 16_384) throw new HttpError(413, "That request is too large.");
+  if (text.length > maxBytes) throw new HttpError(413, "That request is too large.");
   let body: unknown;
   try {
     body = JSON.parse(text);

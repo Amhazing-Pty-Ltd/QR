@@ -84,12 +84,16 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 /** A PNG close to `size` pixels square, with every module a whole number of pixels. */
 export async function toPngBlob(m: Matrix, style: QrStyle, size: number): Promise<Blob> {
   const total = m.count + QUIET_ZONE * 2;
+  // Whole-pixel modules stay crisp; the few pixels left over widen the quiet
+  // zone evenly, so the file is exactly the size the user picked.
   const cell = Math.max(1, Math.floor(size / total));
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = cell * total;
+  canvas.width = canvas.height = Math.max(size, cell * total);
+  const pad = Math.floor((canvas.width - cell * total) / 2);
   const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = style.bg;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.translate(pad, pad);
   ctx.fillStyle = style.fg;
   ctx.fill(scalePath(m, style.logo, cell));
   const hole = style.logo ? logoBox(m.count) : null;

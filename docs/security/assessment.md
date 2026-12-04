@@ -39,13 +39,15 @@ The cheapest defence is not holding the data. Choices made for that reason:
 | Google's tokens dropped before they reach the database | A leak can't be turned into access to anyone's Google account |
 | Profile photo, session IP address and browser string dropped | Less to identify or track a person with |
 | Codes drawn in the browser | Addresses people only *make* codes for never reach us |
+| Sharing is per code, off until switched on, and the link is random | No public username, profile page or list of anyone's codes to find or scrape |
+| A restore only adds, and ignores ids and share links in the file | A crafted file can't reach another account or re-open a link the owner closed |
 | No redirect or link shortener | No open redirect, no click tracking, our domain is never inside someone else's code |
 | No analytics, no third-party scripts or fonts | No one else's code runs on the page, and no visitor data goes to anyone else |
 | Data held in Australia (Cloudflare D1, Oceania) | Plain answer to "where is my data" |
 | Delete account removes everything in one step | Old accounts don't accumulate |
 
 What is left to protect: name, email address, display name, saved labels and
-addresses, colour preferences, and live sessions.
+addresses, colour preferences, share links, and live sessions.
 
 ## Step 2: model the threats
 
@@ -106,6 +108,9 @@ broken on purpose, the suite was run, and the failure was recorded:
 | Removed the Origin check middleware | T5 failed (cross-site writes, sign-out and deletion got through) |
 | Demo account clean-up compared a number with Better Auth's ISO date text | T15 caught it: no old demo account was ever deleted. This was a real bug, found by the test, now fixed |
 | Removed the per-account limit on profile writes | T16 failed (no 429 in 300 writes) |
+| Share revoke matched `code_id OR user_id` instead of both | T18 failed: another user could stop someone's share |
+| Production stopped adding `noindex` to `/s/` pages | T18 failed (run against a local copy in production mode) |
+| Restore ignored the 200-code limit | T19 failed (205 codes went in) |
 | Removed the `noindex` header the Worker adds to dev pages | T17 failed. The first version of T17 only read robots.txt and passed on the live dev site while crawlers were in fact allowed (see below) |
 
 The last row is the lesson in miniature. Cloudflare's managed robots.txt
@@ -130,8 +135,8 @@ minute: make the change, `npm run test:security`, put it back.
 
 | Layer | What it catches | When | Status |
 |---|---|---|---|
-| Unit tests (`npm test`, 44 tests) | Validation rules, QR output scans back, production config, banned code patterns | Every push (CI) | Running |
-| Security suite (`npm run test:security`, 70 checks) | T1 to T17 against a running Worker | Every push (CI), against the dev site after each deploy, and the anonymous checks against production | Running |
+| Unit tests (`npm test`, 48 tests) | Validation rules, QR output scans back, production config, banned code patterns | Every push (CI) | Running |
+| Security suite (`npm run test:security`, 110 checks) | T1 to T19 against a running Worker | Every push (CI), against the dev site after each deploy, and the anonymous checks against production | Running |
 | Browser drive (`npm run e2e`) | A hostile label never runs, no CSP violations, the offline cache holds no personal data, and codes on screen scan | Before landing UI work | Running |
 | CodeQL (`security-extended`) | Data flow from input to dangerous sinks | Every push to `dev` and `main`, weekly | Running |
 | Dependency audit | Known advisories in shipped packages | Weekly, and on every lockfile change | Running |
@@ -152,6 +157,9 @@ minute: make the change, `npm run test:security`, put it back.
 | GitHub Actions are pinned to version tags, not commit hashes | The action repositories can't be checked from the session that built this | Pin to SHAs on the next pass through CI |
 | No alerting on suspicious patterns | Worker logs are on, but nothing pages anyone | Once there are real users, add a log query to the dashboard's monitors |
 | Account security of Harry's Google, GitHub and Cloudflare logins | Whoever holds them can ship any code | Hardware security keys on all three (recommended now) |
+| Share slugs are stored as they are, not hashed | The owner has to be able to copy their link again, so it must be readable. A database leak would expose live links to codes people chose to make public | Hash the slug and show it once at creation, if shared codes ever hold anything sensitive |
+| A shared link can be passed on | Links carry no identity by design, so anyone holding one can forward it | Expiry dates on links, if anyone asks for them |
+| Two restores at the same moment can pass the 200-code limit by one file's worth | The count is checked, then rows are inserted. The per-account write limit keeps it to a handful of requests | A limit enforced in the database, if storage abuse ever appears |
 | QR codes can be used for phishing | True of every QR generator | We encode addresses directly and show the destination, so our domain never lends trust to a scam |
 
 ## Release gate
