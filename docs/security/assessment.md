@@ -39,6 +39,7 @@ The cheapest defence is not holding the data. Choices made for that reason:
 | Google's tokens dropped before they reach the database | A leak can't be turned into access to anyone's Google account |
 | Profile photo, session IP address and browser string dropped | Less to identify or track a person with |
 | Codes drawn in the browser | Addresses people only *make* codes for never reach us |
+| Your own logo stays on the device | No uploaded images to store, scan or leak. The file is redrawn on a canvas, so EXIF data such as a photo's location is dropped, and only PNG, JPEG and WebP are read (no SVG, which can carry script) |
 | Sharing is per code and off until switched on (share-by-default is a setting, also off) | Nothing becomes public by accident. A public handle is the owner's choice, and it shows nothing until they share a code |
 | A restore only adds, and ignores ids, shares and the handle in the file | A crafted file can't reach another account or publish anything |
 | No redirect or link shortener | No open redirect, no click tracking, our domain is never inside someone else's code |

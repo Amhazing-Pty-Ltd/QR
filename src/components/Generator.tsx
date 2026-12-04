@@ -1,10 +1,11 @@
-import { Accordion, Alert, Button, Card, ColorInput, Group, SegmentedControl, Select, Stack, Switch, Text, TextInput, Title } from "@mantine/core";
-import { IconCopy, IconDeviceFloppy, IconDownload, IconShare } from "@tabler/icons-react";
+import { Accordion, Alert, Button, Card, ColorInput, FileButton, Group, Image, SegmentedControl, Select, Stack, Switch, Text, TextInput, Title } from "@mantine/core";
+import { IconCopy, IconDeviceFloppy, IconDownload, IconPhotoUp, IconShare } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { MAX_LABEL_LENGTH } from "../../shared/limits";
 import { PNG_SIZES, type Ecc, type PngSize, type QrStyle } from "../../shared/types";
 import { normaliseUrl, scanWarning } from "../../shared/validate";
 import { downloadBlob, fileNameFor, makeMatrix, toPngBlob, toSvgFile } from "../qr";
+import { LOGO_TYPES, prepareLogo } from "../logo";
 import { QrPreview } from "./QrPreview";
 
 interface Props {
@@ -15,11 +16,27 @@ interface Props {
   /** Present when signed in. */
   onSave?: (label: string, url: string) => Promise<void>;
   onSignIn?: () => void;
+  /** Your own centre logo, kept on this device only; null means the Amhazing bulb. */
+  logoSrc: string | null;
+  /** Store or clear it. Returns false if the browser wouldn't keep it. */
+  onLogo: (dataUrl: string | null) => boolean;
 }
 
 const SIZES = PNG_SIZES.map(String);
 
-export function Generator({ text, onText, style, onStyle, onSave, onSignIn }: Props) {
+export function Generator({ text, onText, style, onStyle, onSave, onSignIn, logoSrc, onLogo }: Props) {
+  const [logoNote, setLogoNote] = useState<{ ok: boolean; msg: string } | null>(null);
+  const pickLogo = async (file: File) => {
+    setLogoNote(null);
+    try {
+      const data = await prepareLogo(file);
+      const kept = onLogo(data);
+      onStyle({ ...style, logo: true, ecc: "H" });
+      setLogoNote(kept ? { ok: true, msg: "Your logo is in the centre. It stays on this device." } : { ok: false, msg: "Your logo is in use, but this browser won't keep it after you close the page." });
+    } catch (e) {
+      setLogoNote({ ok: false, msg: e instanceof Error ? e.message : "That image didn't work." });
+    }
+  };
   const [label, setLabel] = useState("");
   const [note, setNote] = useState<{ ok: boolean; msg: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -38,7 +55,7 @@ export function Generator({ text, onText, style, onStyle, onSave, onSignIn }: Pr
   const canShareFiles = typeof navigator !== "undefined" && "canShare" in navigator;
   const canCopy = typeof window !== "undefined" && "ClipboardItem" in window;
 
-  const png = () => toPngBlob(built!.matrix!, style, style.size);
+  const png = () => toPngBlob(built!.matrix!, style, style.size, logoSrc);
   const run = async (fn: () => Promise<void>) => {
     setNote(null);
     try {
@@ -81,7 +98,7 @@ export function Generator({ text, onText, style, onStyle, onSave, onSignIn }: Pr
 
         {built?.matrix && url ? (
           <>
-            <QrPreview matrix={built.matrix} style={style} label={`QR code for ${url}`} className="qr-frame" />
+            <QrPreview matrix={built.matrix} style={style} label={`QR code for ${url}`} className="qr-frame" logoSrc={logoSrc} />
             <Text size="sm" ta="center" c="dimmed" className="break-all">
               Opens <Text span fw={700} c="var(--mantine-color-text)">{url}</Text>
             </Text>
@@ -97,7 +114,7 @@ export function Generator({ text, onText, style, onStyle, onSave, onSignIn }: Pr
               <Button
                 variant="default"
                 leftSection={<IconDownload size={18} />}
-                onClick={() => run(async () => downloadBlob(new Blob([await toSvgFile(built.matrix!, style)], { type: "image/svg+xml" }), fileNameFor(url, "svg")))}
+                onClick={() => run(async () => downloadBlob(new Blob([await toSvgFile(built.matrix!, style, logoSrc)], { type: "image/svg+xml" }), fileNameFor(url, "svg")))}
               >
                 SVG
               </Button>
@@ -206,7 +223,44 @@ export function Generator({ text, onText, style, onStyle, onSave, onSignIn }: Pr
                     Higher levels survive scratches and smudges but make a denser code.
                   </Text>
                 </div>
-                <Switch label="Amhazing bulb in the centre (uses High error correction)" checked={style.logo} onChange={(e) => onStyle({ ...style, logo: e.currentTarget.checked, ecc: e.currentTarget.checked ? "H" : style.ecc })} />
+                <Switch
+                  label={logoSrc ? "Your logo in the centre (uses High error correction)" : "Amhazing bulb in the centre (uses High error correction)"}
+                  checked={style.logo}
+                  onChange={(e) => onStyle({ ...style, logo: e.currentTarget.checked, ecc: e.currentTarget.checked ? "H" : style.ecc })}
+                />
+                <Group gap="sm" wrap="nowrap" align="center">
+                  <Image src={logoSrc ?? "/bulb.svg"} alt={logoSrc ? "Your logo" : "The Amhazing bulb"} w={40} h={40} fit="contain" radius="sm" bd="1px solid var(--mantine-color-default-border)" />
+                  <Group gap="xs">
+                    <FileButton accept={LOGO_TYPES.join(",")} onChange={(f) => f && void pickLogo(f)}>
+                      {(props) => (
+                        <Button {...props} size="compact-sm" variant="default" leftSection={<IconPhotoUp size={16} />}>
+                          {logoSrc ? "Change your logo" : "Use your own logo"}
+                        </Button>
+                      )}
+                    </FileButton>
+                    {logoSrc && (
+                      <Button
+                        size="compact-sm"
+                        variant="subtle"
+                        onClick={() => {
+                          onLogo(null);
+                          setLogoNote({ ok: true, msg: "Back to the Amhazing bulb." });
+                        }}
+                      >
+                        Use the bulb
+                      </Button>
+                    )}
+                  </Group>
+                </Group>
+                <Text size="xs" c="dimmed">
+                  A PNG, JPEG or WebP image. It stays on this device: it's never uploaded, and codes you share show the bulb. Check the code still scans
+                  after you add one.
+                </Text>
+                {logoNote && (
+                  <Text size="sm" c={logoNote.ok ? "teal" : "red"} role={logoNote.ok ? "status" : "alert"}>
+                    {logoNote.msg}
+                  </Text>
+                )}
                 <Select label="PNG size (pixels)" data={SIZES} value={String(style.size)} onChange={(v) => v && onStyle({ ...style, size: Number(v) as PngSize })} allowDeselect={false} w={180} />
               </Stack>
             </Accordion.Panel>

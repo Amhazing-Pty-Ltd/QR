@@ -60,14 +60,17 @@ export function bulbDataUrl(): Promise<string> {
   return bulbData;
 }
 
-/** A standalone SVG file. Contains no user text at all: only numbers and validated colours. */
-export async function toSvgFile(m: Matrix, style: QrStyle): Promise<string> {
+/**
+ * A standalone SVG file. Contains no user text at all: only numbers, validated
+ * colours and the logo as a PNG or SVG data: URL that this app made itself.
+ */
+export async function toSvgFile(m: Matrix, style: QrStyle, logoSrc?: string | null): Promise<string> {
   const total = m.count + QUIET_ZONE * 2;
   let logo = "";
   const hole = style.logo ? logoBox(m.count) : null;
   if (hole) {
     const x = hole.start + QUIET_ZONE;
-    logo = `<rect x="${x}" y="${x}" width="${hole.size}" height="${hole.size}" rx="1" fill="${style.bg}"/><image href="${await bulbDataUrl()}" x="${x + 0.5}" y="${x + 0.5}" width="${hole.size - 1}" height="${hole.size - 1}"/>`;
+    logo = `<rect x="${x}" y="${x}" width="${hole.size}" height="${hole.size}" rx="1" fill="${style.bg}"/><image href="${logoSrc ?? (await bulbDataUrl())}" x="${x + 0.5}" y="${x + 0.5}" width="${hole.size - 1}" height="${hole.size - 1}"/>`;
   }
   return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges"><rect width="${total}" height="${total}" fill="${style.bg}"/><path fill="${style.fg}" d="${pathData(m, style.logo)}"/>${logo}</svg>\n`;
 }
@@ -82,7 +85,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 /** A PNG close to `size` pixels square, with every module a whole number of pixels. */
-export async function toPngBlob(m: Matrix, style: QrStyle, size: number): Promise<Blob> {
+export async function toPngBlob(m: Matrix, style: QrStyle, size: number, logoSrc?: string | null): Promise<Blob> {
   const total = m.count + QUIET_ZONE * 2;
   // Whole-pixel modules stay crisp; the few pixels left over widen the quiet
   // zone evenly, so the file is exactly the size the user picked.
@@ -101,7 +104,7 @@ export async function toPngBlob(m: Matrix, style: QrStyle, size: number): Promis
     const x = (hole.start + QUIET_ZONE) * cell;
     ctx.fillStyle = style.bg;
     ctx.fillRect(x, x, hole.size * cell, hole.size * cell);
-    const img = await loadImage("/bulb.svg");
+    const img = await loadImage(logoSrc ?? "/bulb.svg");
     ctx.drawImage(img, x + cell / 2, x + cell / 2, (hole.size - 1) * cell, (hole.size - 1) * cell);
   }
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("PNG export failed"))), "image/png"));

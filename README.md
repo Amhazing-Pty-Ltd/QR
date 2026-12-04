@@ -14,7 +14,8 @@ open source under the GPL-3.0.
   exact address under the code so you know what it opens.
 - Downloads as PNG (choose the size) or SVG, and copies or shares the image.
 - Colours, error-correction level, and the Amhazing bulb in the centre (on by
-  default, and you can turn it off). Warns you if the colours might not scan.
+  default, and you can turn it off), or your own logo, which stays on your
+  device. Warns you if the colours might not scan.
 - Signed in: save codes with labels, edit or delete them, star one as your
   default, set a display name and a default style and PNG size.
 - Share codes at an address you can say out loud: pick a public handle, then

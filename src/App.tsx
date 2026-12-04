@@ -10,6 +10,7 @@ import { ProfileModal } from "./components/ProfileModal";
 import { SavedCodes } from "./components/SavedCodes";
 import { PrivacyPage } from "./pages/Privacy";
 import { ShareListPage, SharePage } from "./pages/Share";
+import { loadLogo, storeLogo } from "./logo";
 
 /**
  * /@handle (that person's shared codes) and /@handle/name (one of them). The
@@ -48,6 +49,11 @@ export function App() {
   const [session, setSession] = useState<Session>({ kind: "loading" });
   const [codes, setCodes] = useState<SavedCode[]>([]);
   const [text, setText] = useState(() => sharedUrl() ?? "");
+  const [logoSrc, setLogoSrc] = useState<string | null>(() => loadLogo());
+  const onLogo = (dataUrl: string | null) => {
+    setLogoSrc(dataUrl);
+    return storeLogo(dataUrl);
+  };
   const [style, setStyle] = useState<QrStyle>(DEFAULT_STYLE);
   const [profileOpen, setProfileOpen] = useState(false);
   const [error, setError] = useState<string | null>(new URLSearchParams(window.location.search).get("error") ? "Sign-in didn't complete. Please try again." : null);
@@ -215,6 +221,8 @@ export function App() {
                     : undefined
                 }
                 onSignIn={!me && (config.google || config.demo) ? () => signIn(config.google ? "google" : "demo") : undefined}
+                logoSrc={logoSrc}
+                onLogo={onLogo}
               />
               {me && (
                 <SavedCodes
@@ -235,6 +243,7 @@ export function App() {
                   }}
                   displayName={me.profile.displayName}
                   handle={me.profile.handle}
+                  logoSrc={logoSrc}
                   onOpenProfile={() => setProfileOpen(true)}
                   onShare={async (id, patch) => {
                     const updated = await client.shareCode(id, patch);

@@ -11,7 +11,7 @@ export function PrivacyPage() {
       </Title>
       <Text>
         Codes are drawn in your browser. The address you type isn't sent to us unless you press Save. There are no analytics, advertising or tracking
-        scripts, and fonts are served from this site rather than Google's.
+        scripts, and fonts are served from this site rather than Google's. If you use your own logo, it stays in this browser: it is never uploaded.
       </Text>
 
       <Title order={2} size="h3" mt="md">
