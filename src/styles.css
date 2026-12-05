@@ -47,3 +47,33 @@
 [data-mantine-color-scheme="dark"] .mantine-Button-root:is([data-variant="filled"], :not([data-variant])):not([data-disabled]) {
   --button-color: #000 !important;
 }
+/* Scanner viewfinder: a square window on the camera, cropped to fill. */
+.viewfinder {
+  position: relative;
+  width: 100%;
+  max-width: 480px;
+  margin-inline: auto;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #000;
+}
+.viewfinder video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.viewfinder::after {
+  content: "";
+  position: absolute;
+  inset: 18%;
+  border: 3px solid #ffe800;
+  border-radius: 12px;
+  pointer-events: none;
+}
+.viewfinder-wait {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+}

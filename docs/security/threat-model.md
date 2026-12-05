@@ -1,7 +1,7 @@
 # Threat model
 
 What QR holds, who might want it, how they could try to get it, and what
-stops them. Each threat has an id (T1 to T17) that matches a block of checks
+stops them. Each threat has an id (T1 to T21) that matches a block of checks
 in the security suite, `tests/security/run.mjs`, so every claim here has a
 test that fails if the claim stops being true.
 
@@ -82,6 +82,7 @@ alone, never from anything else in the request.
 | T18 | Shared codes: an unshared code becoming visible, someone else sharing, renaming or stopping your code, taking your handle, a public view carrying more than the owner chose, shared pages indexed, an address outliving its code, handle or account (S, I, E) | **Shared means public, by decision** (Harry, 20261204): the address is meant to be easy to say, so it is guessable, and the control is that nothing is shared until the owner switches it on for that code. Share-by-default is a profile setting, off unless switched on. Handles are unique (a database index, so two claims at once can't both win), lower-case, 3 to 30 characters, with reserved words (admin, amhazing, support and so on) refused. Owner routes are scoped by the session's user id like every other. A handle with nothing shared, an unknown handle, an unshared name and malformed input all answer one identical 404, so choosing a handle reveals nothing. The views are built field by field (handle, name, label, url, style, sharedBy; the list carries name, label and url per code) with no ids, email or timestamps, and the display name only on opt-in. `no-store` and `X-Robots-Tag: noindex` on the API and the `/@` pages in every environment, and the pages answer at the address as typed (no redirect). Stopping, renaming, changing or clearing the handle, and deleting the code or account each take the address down. Public lookups are limited to 120 a minute per address to slow scraping | Suite T18 (anonymous checks against production too). Mutation tests: an extra field in the view, sharing without a handle, a 200 for an empty handle and allowing reserved handles each fail it |
 | T19 | Restore from a data download: a crafted file reaching another account, publishing a code, bypassing validation or the quota (T, E, D) | A restore only adds to the caller's own account. Every code goes through the same checks as a typed one. Ids, owners, shares, the handle and share-by-default in the file are ignored, a default code is linked only if it was restored or already the caller's, the 200-code limit holds, the body is capped at 1 MB, and it is a write like any other (Origin check, rate limit) | Suite T19. Mutation tests: with the quota check removed, or the file's handle taken, T19 fails |
 | T20 | The MCP server (`POST /mcp`, tool `make_qr_code`): a web page driving it through the user's browser, the tool reaching an account, unsafe codes, abuse of a public endpoint (S, T, E, D) | Never reads the session cookie and stores nothing, so a call can't touch an account even from a signed-in browser. A request carrying a foreign `Origin` is refused (DNS rebinding), and MCP clients send none. Arguments go through the app's URL and style validation, and bad input returns as a tool error. Only `initialize`, `ping`, `tools/list` and `tools/call` exist. One JSON object per request, a 16 KB cap and JSON only. GET and DELETE answer 405. 120 calls a minute per address | Suite T20 (the anonymous checks run against production too). Mutation tests: removing the Origin check, skipping URL validation and removing the rate limit each fail it |
+| T21 | The scanner and bookmarks: a hostile code opening something by itself, a look-alike address passing for a real site, the camera reachable from another origin, frames or scan results leaving the device, one user reading or changing another's bookmarks, storage abuse (S, T, I, E, D) | Codes are decoded in the tab (BarcodeDetector or bundled jsQR) and no frame is sent anywhere. The camera runs only while the viewfinder shows and stops on a result or on close. `Permissions-Policy: camera=(self)` keeps it from framed and other-origin pages. A scan never opens anything: the result screen shows the address with the owner's part of the domain in bold and warns about http, other alphabets (xn--), bare numbers, link shorteners and unusual ports. `javascript:`, `data:`, `file:` and the `user@host` disguise are never offered as links, and hidden characters are shown as marks. Only an address the owner bookmarks is sent to us, through the saved-code validation. Bookmarks are scoped by the session's user id, not-yours answers like not-found, the same address is kept once, 500 per account, and they cascade on account deletion. Wi-Fi passwords and other text stay on the device | Suite T21 (and T1, T3, T14 extended), `shared/scan.test.ts`, the e2e drive scans through a fake camera and a photo. Mutation tests: dropping the owner predicate on delete, skipping URL validation and doubling the cap each fail it |
 
 ### Abuse cases that controls can only reduce
 
@@ -91,6 +92,12 @@ alone, never from anything else in the request.
   our domain never appears in someone else's scam and there is no open
   redirect to abuse. It shows the exact destination under every code, and it
   refuses the `user@host` disguise and invisible bidi characters.
+- **Scanning a hostile code.** The scanner can't tell a real code from a
+  sticker pasted over it. It never opens anything by itself, bolds the part
+  of the address that says who owns it, and warns about the usual tricks,
+  but a look-alike name in plain Latin letters (`paypa1.com`) still gets
+  through to the person's own judgement. That is the same limit the phone's
+  own camera app has, with one more chance to look.
 - **Shared links used to lend a scam our domain.** A shared page sits on
   qr.amhazing.com, so a phishing code shared through it borrows a little of
   our name. The page never redirects: it shows the address and a plain

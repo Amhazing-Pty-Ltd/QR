@@ -9,6 +9,30 @@ All notable changes to QR. Format: [Keep a Changelog](https://keepachangelog.com
 - "Get" in the footer: a code for the app's own address
   (always `https://qr.amhazing.com/`, never the dev site) with copy, share and
   PNG, so you can hand the app to someone from your screen.
+- Scanner: "Scan" opens the camera (or scan a photo). Decoding runs on the
+  device and nothing opens until you choose. The result shows the address
+  with the owner's part of the domain in bold and warns about http, other
+  alphabets, bare numbers, link shorteners and unusual ports. `javascript:`,
+  `data:`, `file:` and the `user@host` disguise are never offered as links.
+  Wi-Fi codes show the network and a copy-password button; other text can be
+  copied. A home-screen shortcut opens straight to the scanner.
+- Bookmarks: save a scanned address to your account and it shows up on every
+  device you sign in on, so a code scanned on the phone can be opened on the
+  computer. Up to 500, filterable, included in the data download and the
+  restore. The list refreshes when you come back to the tab.
+
+### Changed
+
+- `Permissions-Policy` allows the camera for this site's own pages
+  (`camera=(self)`); it was off everywhere.
+- Security suite: new block T21 (scanner and bookmarks); T1, T3 and T14
+  extended. The MCP phase 2 draft's threat block is renumbered T22.
+
+### Deploy steps
+
+- Apply migration 0005 (`bookmark` table) to each database before its deploy:
+  `npx wrangler d1 migrations apply qr-amhazing-dev --remote`, and for
+  production `npx wrangler d1 migrations apply qr-amhazing --remote --env production`.
 
 ## [0.2.0] - 2026-12-05
 

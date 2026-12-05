@@ -7,6 +7,7 @@
 import { mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import jsQR from "jsqr";
+import { writeQrPng, writeQrY4m } from "./images.mjs";
 
 // require() so a globally installed Playwright (as in cloud sessions) resolves too.
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -423,6 +424,109 @@ const input = (page) => page.getByRole("textbox", { name: "Web address", exact: 
   await page.screenshot({ path: `${SHOTS}/08-privacy.png`, fullPage: true });
   check(true, "privacy page renders");
   await ctx.close();
+}
+
+// ------------------------------------------------------------ scanner and bookmarks
+// A second browser with a fake camera that shows a QR code, so the real
+// getUserMedia path runs. The phone scans and bookmarks; a laptop signed in to
+// the same account sees the bookmark. The laptop has no camera permission, so
+// it also covers the "camera turned down, scan a photo instead" path.
+{
+  const CAMERA_URL = "https://shop.example.com.au/menu?from=camera";
+  const y4m = `${SHOTS}/test-camera.y4m`;
+  writeQrY4m(y4m, CAMERA_URL);
+  const wifiPng = `${SHOTS}/test-wifi.png`;
+  writeQrPng(wifiPng, "WIFI:T:WPA;S:Cafe Guest;P:flat-white-4;;");
+  const scriptPng = `${SHOTS}/test-script.png`;
+  writeQrPng(scriptPng, "javascript:alert(document.cookie)");
+  // channel "chromium": the lighter headless shell has no media capture at all
+  // (getUserMedia answers NotSupportedError), the full build does.
+  const camBrowser = await chromium.launch({ channel: "chromium", args: ["--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${y4m}`] });
+  const watch = (name, page) => {
+    page.on("pageerror", (e) => problems.push(`${name}: ${e.message}`));
+    page.on("dialog", (d) => {
+      problems.push(`${name}: unexpected dialog "${d.message()}" (script ran?)`);
+      void d.dismiss();
+    });
+    page.on("console", (m) => {
+      if (/Content.Security.Policy|Refused to/i.test(m.text())) problems.push(`${name} CSP: ${m.text()}`);
+    });
+  };
+
+  const phoneCtx = await camBrowser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: "en-AU", permissions: ["camera"] });
+  const phone = await phoneCtx.newPage();
+  watch("scan-phone", phone);
+  await phone.goto(BASE);
+  // Signed out: the scanner works, and asks you to sign in to bookmark.
+  await phone.getByRole("button", { name: "Scan", exact: true }).click();
+  let result = phone.getByRole("dialog", { name: "What the code says" });
+  await result.waitFor({ timeout: 15000 });
+  check(await result.getByText("shop.", { exact: false }).first().isVisible(), "the camera reads a code and shows where it goes");
+  check((await result.getByRole("link", { name: "Open" }).getAttribute("href")) === CAMERA_URL, "Open goes to exactly the scanned address");
+  check((await result.getByRole("link", { name: "Open" }).getAttribute("rel"))?.includes("noopener"), "Open doesn't give the new page a handle on the app");
+  check(await result.getByText("Sign in to bookmark").isVisible(), "signed out: bookmarking asks you to sign in");
+  check((await phone.evaluate(() => document.querySelectorAll("video").length)) === 0, "the camera view is gone once a code is read");
+  await phone.keyboard.press("Escape");
+  await result.waitFor({ state: "hidden" });
+
+  // Signed in: scan, bookmark.
+  await phone.getByRole("button", { name: "Try a demo account" }).click();
+  await phone.getByRole("heading", { level: 1, name: "Hi, Demo visitor" }).waitFor();
+  check(await phone.getByText("Scan a code and press Bookmark").isVisible(), "an empty Bookmarks section says what it's for");
+  await phone.getByRole("button", { name: "Scan", exact: true }).click();
+  await phone.getByRole("dialog", { name: "Scan a QR code" }).waitFor();
+  result = phone.getByRole("dialog", { name: "What the code says" });
+  await result.waitFor({ timeout: 15000 });
+  await result.getByRole("textbox", { name: "Bookmark as" }).fill("Cafe menu");
+  await phone.waitForTimeout(400); // let the dialog finish fading in
+  await phone.screenshot({ path: `${SHOTS}/19-scan-result-phone.png` });
+  await result.getByRole("button", { name: "Bookmark", exact: true }).click();
+  await result.getByText("Bookmarked.").waitFor();
+  await phone.keyboard.press("Escape");
+  await result.waitFor({ state: "hidden" });
+  await phone.getByText("Cafe menu", { exact: true }).waitFor();
+  check(true, "a scanned address is bookmarked and listed");
+  await phone.screenshot({ path: `${SHOTS}/20-bookmarks-phone.png`, fullPage: true });
+
+  // The laptop: same account, no camera permission.
+  const laptopCtx = await camBrowser.newContext({ viewport: { width: 1280, height: 900 }, locale: "en-AU", storageState: await phoneCtx.storageState() });
+  const laptop = await laptopCtx.newPage();
+  watch("scan-laptop", laptop);
+  await laptop.goto(BASE);
+  const mark = laptop.locator(".bookmark").filter({ hasText: "Cafe menu" });
+  await mark.waitFor();
+  check((await mark.getByRole("link", { name: "Open" }).getAttribute("href")) === CAMERA_URL, "the bookmark shows up on the laptop, ready to open");
+  await laptop.screenshot({ path: `${SHOTS}/21-bookmarks-laptop.png`, fullPage: true });
+  await mark.getByRole("button", { name: "Make a code for Cafe menu" }).click();
+  await laptop.getByRole("img", { name: `QR code for ${CAMERA_URL}`, exact: true }).waitFor();
+  check(true, "a bookmark can be turned into a code");
+
+  await laptop.getByRole("button", { name: "Scan", exact: true }).click();
+  const scanDlg = laptop.getByRole("dialog", { name: "Scan a QR code" });
+  await scanDlg.getByText("Camera access was turned down").waitFor();
+  check(true, "no camera permission: a plain message, and the photo option stays");
+  const chooser = laptop.waitForEvent("filechooser");
+  await scanDlg.getByRole("button", { name: "Scan a photo" }).click();
+  await (await chooser).setFiles(wifiPng);
+  result = laptop.getByRole("dialog", { name: "What the code says" });
+  await result.waitFor();
+  check((await result.getByRole("textbox", { name: "Network" }).inputValue()) === "Cafe Guest", "a Wi-Fi code from a photo shows the network");
+  check(await result.getByRole("button", { name: "Copy password" }).isVisible(), "and offers to copy its password");
+  await laptop.screenshot({ path: `${SHOTS}/22-scan-wifi.png` });
+  await result.getByRole("button", { name: "Scan another" }).click();
+  const chooser2 = laptop.waitForEvent("filechooser");
+  await laptop.getByRole("dialog", { name: "Scan a QR code" }).getByRole("button", { name: "Scan a photo" }).click();
+  await (await chooser2).setFiles(scriptPng);
+  await result.getByText("never opened").waitFor();
+  check((await result.getByRole("link").count()) === 0 && (await laptop.evaluate(() => window.__xss)) === undefined, "a javascript: code is shown as text with no link, and nothing runs");
+  await laptop.screenshot({ path: `${SHOTS}/23-scan-script.png` });
+  await laptop.keyboard.press("Escape");
+
+  await laptop.locator(".bookmark").filter({ hasText: "Cafe menu" }).getByRole("button", { name: "Delete bookmark Cafe menu" }).click();
+  await laptop.locator(".bookmark").first().waitFor({ state: "detached" });
+  check(true, "a bookmark can be deleted");
+  await laptop.request.delete(`${BASE}/api/me`, { data: { confirm: "DELETE" }, headers: { origin: BASE } });
+  await camBrowser.close();
 }
 
 // ------------------------------------------------------------ dark mode

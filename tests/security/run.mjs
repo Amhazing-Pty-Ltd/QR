@@ -182,7 +182,9 @@ const noLeak = (text) => !/D1_ERROR|SQLITE|at [\w.]+ \(|node_modules|stack/i.tes
   check(/object-src 'none'/.test(csp) && /base-uri 'none'/.test(csp), "T1", "no plugins, no <base> hijack");
   check(page.headers.get("x-content-type-options") === "nosniff", "T1", "page: nosniff");
   check(!!page.headers.get("referrer-policy"), "T1", "page: referrer policy set");
-  check(/camera=\(\)/.test(page.headers.get("permissions-policy") ?? ""), "T1", "page: powerful features switched off");
+  const pp = page.headers.get("permissions-policy") ?? "";
+  check(/microphone=\(\)/.test(pp) && /geolocation=\(\)/.test(pp) && /payment=\(\)/.test(pp), "T1", "page: powerful features switched off", pp);
+  check(/(^|[ ,])camera=\(self\)(,|$)/.test(pp), "T21", "the camera is allowed for this site's own pages only (never a framed or other origin)", pp);
   check(/max-age=\d{7,}/.test(page.headers.get("strict-transport-security") ?? ""), "T1", "page: HSTS at least ~4 months");
   const api = await fetch(`${BASE}/api/auth-config`);
   check(api.headers.get("cache-control") === "no-store", "T1", "API responses are never cached");
@@ -227,6 +229,8 @@ const noLeak = (text) => !/D1_ERROR|SQLITE|at [\w.]+ \(|node_modules|stack/i.tes
   const paths = [
     ["GET", "/api/me"],
     ["GET", "/api/codes"],
+    ["GET", "/api/bookmarks"],
+    ["POST", "/api/bookmarks", { url: "https://example.com" }],
     ["GET", "/api/me/export"],
     ["POST", "/api/codes", { label: "x", url: "https://example.com" }],
     ["PUT", "/api/me/profile", { displayName: "x" }],
@@ -269,7 +273,7 @@ if ((await new Agent("cfg").req("GET", "/api/auth-config")).data?.demo !== true)
   const sharePages = await Promise.all([`/@${randomHandle()}`, `/@${randomHandle()}/menu`].map((p) => fetch(`${BASE}${p}`, { redirect: "manual" })));
   check(sharePages.every((r) => r.status === 200 && /noindex/.test(r.headers.get("x-robots-tag") ?? "")), "T18", "shared-code pages answer 200 at the address as typed (no redirect) and carry noindex in production too");
   await mcpAnonymousChecks();
-  for (const id of ["T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T16", "T19"]) skip(id, "signed-in checks", "need demo sign-in; run against dev");
+  for (const id of ["T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T16", "T19", "T21"]) skip(id, "signed-in checks", "need demo sign-in; run against dev");
   console.log(`\n${passes} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);
 }
@@ -438,12 +442,13 @@ if (LOCAL) {
   const noConfirm = await bob.req("DELETE", "/api/me", { json: {} });
   check(noConfirm.status === 400 && (await bob.req("GET", "/api/me")).status === 200, "T14", "deletion needs the explicit confirmation");
   await bob.req("POST", "/api/codes", { json: { label: "Bob's", url: "https://example.com/bob" } });
+  await bob.req("POST", "/api/bookmarks", { json: { url: "https://example.com/bob-bookmark" } });
   const stolen = bob.cookieHeader();
   const gone = await bob.req("DELETE", "/api/me", { json: { confirm: "DELETE" } });
   const replay = await fetch(`${BASE}/api/me`, { headers: { cookie: stolen } });
   check(gone.status === 200 && replay.status === 401, "T14", "deleting the account ends every session at once");
   if (LOCAL) {
-    const left = sql(`SELECT (SELECT COUNT(*) FROM "user" WHERE id = '${bob.id}') + (SELECT COUNT(*) FROM saved_code WHERE user_id = '${bob.id}') + (SELECT COUNT(*) FROM profile WHERE user_id = '${bob.id}') + (SELECT COUNT(*) FROM session WHERE userId = '${bob.id}') + (SELECT COUNT(*) FROM account WHERE userId = '${bob.id}') AS n`)[0].n;
+    const left = sql(`SELECT (SELECT COUNT(*) FROM "user" WHERE id = '${bob.id}') + (SELECT COUNT(*) FROM saved_code WHERE user_id = '${bob.id}') + (SELECT COUNT(*) FROM bookmark WHERE user_id = '${bob.id}') + (SELECT COUNT(*) FROM profile WHERE user_id = '${bob.id}') + (SELECT COUNT(*) FROM session WHERE userId = '${bob.id}') + (SELECT COUNT(*) FROM account WHERE userId = '${bob.id}') AS n`)[0].n;
     check(left === 0, "T14", "no row of Bob's survives in any table", `${left} rows left`);
   }
 }
@@ -745,6 +750,87 @@ if (LOCAL) {
     }
     check(hit === 121, "T20", "MCP calls are rate limited per address (120 a minute, exact locally)", hit ? `first 429 at ${hit}` : "no 429 in 130");
   } else skip("T20", "MCP rate limit per address", "the client's address isn't fixed from here; checked locally");
+}
+
+// ------------------------------------------------------------ T21 scanner bookmarks
+// Scanning happens on the device; only an address the owner bookmarks reaches
+// us. Bookmarks follow the saved-code rules: the session's user id in every
+// query, http(s) only with the same validation, a per-account cap, and
+// not-yours answers exactly like not-found.
+{
+  const frank = new Agent("frank");
+  const grace = new Agent("grace");
+  await frank.demo();
+  await grace.demo();
+  const first = await frank.req("POST", "/api/bookmarks", { json: { url: "https://shop.example.com.au/menu?t=4" } });
+  check(first.status === 201 && first.data.label === "shop.example.com.au" && first.data.url === "https://shop.example.com.au/menu?t=4", "T21", "a bookmark saves, labelled with its host by default", first.text.slice(0, 160));
+  const second = await frank.req("POST", "/api/bookmarks", { json: { url: "https://example.org/second", label: "Second" } });
+  const again = await frank.req("POST", "/api/bookmarks", { json: { url: "https://shop.example.com.au/menu?t=4", label: "Cafe menu" } });
+  const list = (await frank.req("GET", "/api/bookmarks")).data;
+  check(again.status === 200 && again.data.id === first.data.id && list.length === 2 && list[0].id === first.data.id && list[0].label === "Cafe menu", "T21", "scanning the same address again moves it to the top, with no second copy", JSON.stringify(list.map((b) => b.label)));
+
+  const refused = [];
+  for (const [name, json] of [
+    ["a javascript: address", { url: "javascript:alert(document.cookie)" }],
+    ["a data: address", { url: "data:text/html,<script>alert(1)</script>" }],
+    ["a file: address", { url: "file:///etc/passwd" }],
+    ["a fake name before the host", { url: "https://www.mybank.com.au@evil.example/" }],
+    ["a direction-changing character", { url: "https://example.com/\u202Egnp.exe" }],
+    ["an over-long address", { url: `https://example.com/${"a".repeat(2100)}` }],
+    ["an over-long label", { url: "https://example.com/l", label: "x".repeat(81) }],
+    ["a label with control characters", { url: "https://example.com/c", label: "a\u0000b" }],
+    ["no address", { label: "nothing" }],
+  ]) {
+    const r = await frank.req("POST", "/api/bookmarks", { json });
+    if (r.status !== 400 || !noLeak(r.text)) refused.push(`${name}: ${r.status}`);
+  }
+  check(refused.length === 0, "T21", "bookmarks take the same address and label checks as saved codes", refused.join("; "));
+
+  const mass = await frank.req("POST", "/api/bookmarks", { json: { url: "https://example.org/mass", id: "chosen-id", user_id: grace.id ?? "x", userId: grace.id ?? "x", createdAt: "1970-01-01" } });
+  check(mass.status === 201 && mass.data.id !== "chosen-id" && mass.data.createdAt !== "1970-01-01", "T21", "id, owner and date in a body are ignored");
+
+  const graceList = (await grace.req("GET", "/api/bookmarks")).data;
+  check(Array.isArray(graceList) && graceList.length === 0, "T21", "another account's list never contains Frank's bookmarks");
+  const theirs = await grace.req("DELETE", `/api/bookmarks/${first.data.id}`);
+  const ghost = await grace.req("DELETE", "/api/bookmarks/0000000000000000000000000000dead");
+  const rename = await grace.req("PUT", `/api/bookmarks/${first.data.id}`, { json: { label: "Grace's now" } });
+  check(theirs.status === 404 && rename.status === 404 && theirs.text === ghost.text, "T21", "someone else can't delete or rename a bookmark, and it reads as not found");
+  const still = (await frank.req("GET", "/api/bookmarks")).data.find((b) => b.id === first.data.id);
+  check(still?.label === "Cafe menu", "T21", "Frank's bookmark is untouched after those attempts");
+  const forged = await frank.req("POST", "/api/bookmarks", { json: { url: "https://example.org/csrf" }, origin: "https://evil.example" });
+  check(forged.status === 403, "T21", "a bookmark can't be saved from another site's page (CSRF)", `${forged.status}`);
+
+  const exp = await frank.req("GET", "/api/me/export");
+  const graceExp = await grace.req("GET", "/api/me/export");
+  check(exp.data?.bookmarks?.length === 3 && !graceExp.text.includes("shop.example.com.au"), "T21", "your download holds your bookmarks and nobody else's", `${exp.data?.bookmarks?.length}`);
+  const restore = await grace.req("POST", "/api/me/import", {
+    json: {
+      bookmarks: [
+        ...exp.data.bookmarks,
+        { id: "x", label: "Script", url: "javascript:alert(1)" },
+        { label: "Duplicate", url: "https://shop.example.com.au/menu?t=4" },
+      ],
+    },
+  });
+  const graceAfter = (await grace.req("GET", "/api/bookmarks")).data;
+  check(restore.status === 200 && restore.data.bookmarksAdded === 3 && graceAfter.length === 3 && !graceAfter.some((b) => exp.data.bookmarks.some((f) => f.id === b.id)), "T21", "a restore adds only valid, new bookmarks, with new ids", restore.text.slice(0, 160));
+  const frankAfter = (await frank.req("GET", "/api/bookmarks")).data;
+  check(frankAfter.length === 3, "T21", "restoring Frank's file into Grace's account leaves Frank's untouched");
+
+  if (LOCAL) {
+    // Quota: fill to the cap directly, then one more through the API.
+    sql(`DELETE FROM bookmark WHERE user_id = '${frank.id}'`);
+    const values = Array.from({ length: 499 }, (_, i) => `('bm-${RUN_IP}-${Date.now()}-${i}', '${frank.id}', 'seed', 'https://example.com/b${i}', '2026-01-01T00:00:00.000Z')`);
+    for (let i = 0; i < values.length; i += 100) sql(`INSERT INTO bookmark (id, user_id, label, url, created_at) VALUES ${values.slice(i, i + 100).join(",")}`);
+    const r500 = await frank.req("POST", "/api/bookmarks", { json: { url: "https://example.com/b-last" } });
+    const r501 = await frank.req("POST", "/api/bookmarks", { json: { url: "https://example.com/b-over" } });
+    const bump = await frank.req("POST", "/api/bookmarks", { json: { url: "https://example.com/b3" } });
+    check(r500.status === 201 && r501.status === 409 && bump.status === 200, "T21", "the 500-bookmark cap holds, and re-scanning a kept address still works at the cap", `${r500.status}/${r501.status}/${bump.status}`);
+    const owners = sql(`SELECT DISTINCT user_id FROM bookmark WHERE url LIKE 'https://shop.example.com.au%' AND user_id IN ('${frank.id}', '${grace.id}')`).map((x) => x.user_id).sort();
+    check(owners.length === 1 && owners[0] === grace.id, "T21", "database: each bookmark row belongs to the account that saved it");
+  } else skip("T21", "bookmark cap", "needs direct database access");
+  await frank.req("DELETE", "/api/me", { json: { confirm: "DELETE" } });
+  await grace.req("DELETE", "/api/me", { json: { confirm: "DELETE" } });
 }
 
 // ------------------------------------------------------------ T17 crawlers

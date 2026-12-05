@@ -1,10 +1,11 @@
 import { Hono } from "hono";
-import { DEMO_EMAIL_DOMAIN, MAX_CODES_PER_USER, MAX_IMPORT_BYTES } from "../../shared/limits";
+import { DEMO_EMAIL_DOMAIN, MAX_BOOKMARKS_PER_USER, MAX_CODES_PER_USER, MAX_IMPORT_BYTES } from "../../shared/limits";
 import type { ImportResult, MePayload } from "../../shared/types";
 import { cleanDisplayName, cleanHandle, cleanLabel, normaliseUrl, parseStyle } from "../../shared/validate";
 import { getCode, isUniqueClash, listCodes, loadProfile, saveProfile } from "../data";
 import type { Env } from "../env";
 import { HttpError, newId, now, rateLimit, readJson, type Vars } from "../lib";
+import { listBookmarks } from "./bookmarks";
 
 export const me = new Hono<{ Bindings: Env; Variables: Vars }>();
 
@@ -71,6 +72,7 @@ me.get("/export", async (c) => {
     account: { name: user.name, email: user.email, createdAt: row?.createdAt ?? null, signInMethods: accounts.results },
     profile: await loadProfile(c.env.DB, user.id),
     savedCodes: await listCodes(c.env.DB, user.id),
+    bookmarks: await listBookmarks(c.env.DB, user.id),
   };
   return new Response(JSON.stringify(data, null, 2), {
     headers: {
@@ -94,7 +96,9 @@ me.post("/import", async (c) => {
   const incoming = body.savedCodes ?? [];
   if (!Array.isArray(incoming)) throw new HttpError(400, "That file isn't a QR data export.");
   const fileProfile = body.profile && typeof body.profile === "object" ? (body.profile as Record<string, unknown>) : {};
-  if (!incoming.length && !Object.keys(fileProfile).length) throw new HttpError(400, "That file isn't a QR data export.");
+  const incomingBookmarks = body.bookmarks ?? [];
+  if (!Array.isArray(incomingBookmarks)) throw new HttpError(400, "That file isn't a QR data export.");
+  if (!incoming.length && !incomingBookmarks.length && !Object.keys(fileProfile).length) throw new HttpError(400, "That file isn't a QR data export.");
 
   const existing = await listCodes(c.env.DB, userId);
   const seen = new Map(existing.map((x) => [`${x.label}\n${x.url}`, x.id]));
@@ -131,6 +135,21 @@ me.post("/import", async (c) => {
     room--;
     result.added++;
   }
+  // Bookmarks: same rules as one saved from the scanner. Only adds; an
+  // address already bookmarked is skipped, and ids and dates come from us.
+  const haveUrls = new Set((await listBookmarks(c.env.DB, userId)).map((b) => b.url));
+  let bookmarkRoom = MAX_BOOKMARKS_PER_USER - haveUrls.size;
+  let bookmarksAdded = 0;
+  for (const raw of incomingBookmarks) {
+    const item = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+    const url = normaliseUrl(item.url);
+    const label = cleanLabel(item.label);
+    if (!url.ok || !label.ok || haveUrls.has(url.value) || bookmarkRoom <= 0) continue;
+    inserts.push(c.env.DB.prepare("INSERT INTO bookmark (id, user_id, label, url, created_at) VALUES (?1, ?2, ?3, ?4, ?5)").bind(newId(), userId, label.value, url.value, at));
+    haveUrls.add(url.value);
+    bookmarkRoom--;
+    bookmarksAdded++;
+  }
   if (inserts.length) await c.env.DB.batch(inserts);
 
   // Profile: take the file's name and style when they're valid; the default
@@ -149,7 +168,7 @@ me.post("/import", async (c) => {
     style: style?.ok ? style.value : current.style,
     defaultCodeId: mappedDefault ?? current.defaultCodeId,
   });
-  return c.json<ImportResult>({ ...result, profile: await loadProfile(c.env.DB, userId) });
+  return c.json<ImportResult>({ ...result, bookmarksAdded, profile: await loadProfile(c.env.DB, userId) });
 });
 
 /**

@@ -32,6 +32,15 @@ export interface SavedCode {
   share: CodeShare | null;
 }
 
+/** An address read with the scanner and kept, so it shows up on the owner's other devices. */
+export interface Bookmark {
+  id: string;
+  label: string;
+  url: string;
+  /** When it was saved, or last scanned again. */
+  createdAt: string;
+}
+
 /** What anyone visiting /@handle/name gets: a view model, never a row. */
 export interface SharedCodeView {
   handle: string;
@@ -81,5 +90,7 @@ export interface ImportResult {
   invalid: number;
   /** Past the per-account limit. */
   overLimit: number;
+  /** Bookmarks added (ones already in the account are skipped). */
+  bookmarksAdded: number;
   profile: Profile;
 }

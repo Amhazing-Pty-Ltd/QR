@@ -41,6 +41,7 @@ export default defineConfig({
           { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
         ],
         // "Share" a page from another app (Android) and it opens here as a QR code.
+        shortcuts: [{ name: "Scan a QR code", short_name: "Scan", url: "/?scan=1" }],
         share_target: { action: "/", method: "GET", params: { title: "title", text: "text", url: "url" } },
       },
       workbox: {

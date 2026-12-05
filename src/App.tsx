@@ -1,13 +1,15 @@
 import { Alert, Anchor, AppShell, Avatar, Button, Container, Group, Loader, Menu, Stack, Text, Title, UnstyledButton } from "@mantine/core";
-import { IconBrandGoogle, IconLogout, IconUser, IconUserQuestion } from "@tabler/icons-react";
+import { IconBrandGoogle, IconLogout, IconScan, IconUser, IconUserQuestion } from "@tabler/icons-react";
 import { useCallback, useEffect, useState } from "react";
-import type { AuthConfig, MePayload, QrStyle, SavedCode } from "../shared/types";
+import type { AuthConfig, Bookmark, MePayload, QrStyle, SavedCode } from "../shared/types";
 import { DEFAULT_STYLE } from "../shared/types";
 import { firstUrlIn } from "../shared/validate";
 import { ApiError, client } from "./api";
+import { Bookmarks } from "./components/Bookmarks";
 import { Generator } from "./components/Generator";
 import { GetAppModal } from "./components/GetAppModal";
 import { ProfileModal } from "./components/ProfileModal";
+import { ScanModal } from "./components/ScanModal";
 import { SavedCodes } from "./components/SavedCodes";
 import { PrivacyPage } from "./pages/Privacy";
 import { ShareListPage, SharePage } from "./pages/Share";
@@ -49,6 +51,7 @@ export function App() {
   const [config, setConfig] = useState<AuthConfig>({ google: false, demo: false });
   const [session, setSession] = useState<Session>({ kind: "loading" });
   const [codes, setCodes] = useState<SavedCode[]>([]);
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [text, setText] = useState(() => sharedUrl() ?? "");
   const [logoSrc, setLogoSrc] = useState<string | null>(() => loadLogo());
   const onLogo = (dataUrl: string | null) => {
@@ -58,15 +61,18 @@ export function App() {
   const [style, setStyle] = useState<QrStyle>(DEFAULT_STYLE);
   const [profileOpen, setProfileOpen] = useState(false);
   const [getOpen, setGetOpen] = useState(false);
+  // ?scan=1 is the home-screen shortcut straight to the scanner.
+  const [scanOpen, setScanOpen] = useState(() => new URLSearchParams(window.location.search).get("scan") === "1");
   const [error, setError] = useState<string | null>(new URLSearchParams(window.location.search).get("error") ? "Sign-in didn't complete. Please try again." : null);
   const [signingIn, setSigningIn] = useState(false);
 
   const load = useCallback(async (applyDefaults: boolean) => {
     try {
       const me = await client.me();
-      const list = await client.codes();
+      const [list, marks] = await Promise.all([client.codes(), client.bookmarks()]);
       setSession({ kind: "signedIn", me });
       setCodes(list);
+      setBookmarks(marks);
       if (applyDefaults) {
         setStyle(me.profile.style);
         const def = list.find((c) => c.id === me.profile.defaultCodeId);
@@ -89,6 +95,25 @@ export function App() {
     if (window.location.search) window.history.replaceState(null, "", window.location.pathname);
   }, [load]);
 
+  // Bookmarks are how an address gets from the phone to the computer, so when
+  // you come back to this tab, fetch them again: the one you just scanned is there.
+  const signedIn = session.kind === "signedIn";
+  useEffect(() => {
+    if (!signedIn) return;
+    let last = Date.now();
+    const onVisible = () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < 5000) return;
+      last = Date.now();
+      void client.bookmarks().then(setBookmarks, () => {});
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, [signedIn]);
+
   const signIn = async (how: "google" | "demo") => {
     setSigningIn(true);
     setError(null);
@@ -109,6 +134,7 @@ export function App() {
     await client.signOut().catch(() => {});
     setSession({ kind: "signedOut" });
     setCodes([]);
+    setBookmarks([]);
     setStyle(DEFAULT_STYLE);
   };
 
@@ -187,18 +213,23 @@ export function App() {
             shareRoute.name ? <SharePage handle={shareRoute.handle} name={shareRoute.name} /> : <ShareListPage handle={shareRoute.handle} />
           ) : (
             <Stack gap="md">
-              {me ? (
-                <Title order={1} size="h2">
-                  Hi{greeting ? `, ${greeting}` : ""}
-                </Title>
-              ) : (
-                <Stack gap={4}>
+              <Group justify="space-between" align="flex-start" wrap="nowrap">
+                {me ? (
                   <Title order={1} size="h2">
-                    A QR code for any web page
+                    Hi{greeting ? `, ${greeting}` : ""}
                   </Title>
-                  <Text c="dimmed">Paste an address, get a code. Free, open source, and it works offline.</Text>
-                </Stack>
-              )}
+                ) : (
+                  <Stack gap={4}>
+                    <Title order={1} size="h2">
+                      A QR code for any web page
+                    </Title>
+                    <Text c="dimmed">Paste an address, get a code. Scan codes too. Free, open source, and it works offline.</Text>
+                  </Stack>
+                )}
+                <Button variant="default" leftSection={<IconScan size={18} />} onClick={() => setScanOpen(true)} style={{ flex: "none" }}>
+                  Scan
+                </Button>
+              </Group>
               {me?.demo && (
                 <Alert color="amyellow" variant="light" title="Demo account">
                   You're using a throwaway demo account. It and everything saved in it are deleted automatically within a day.
@@ -226,6 +257,20 @@ export function App() {
                 logoSrc={logoSrc}
                 onLogo={onLogo}
               />
+              {me && (
+                <Bookmarks
+                  bookmarks={bookmarks}
+                  onScan={() => setScanOpen(true)}
+                  onMakeCode={(url) => {
+                    setText(url);
+                    scrollTop();
+                  }}
+                  onDelete={async (id) => {
+                    await client.deleteBookmark(id);
+                    setBookmarks((bs) => bs.filter((b) => b.id !== id));
+                  }}
+                />
+              )}
               {me && (
                 <SavedCodes
                   codes={codes}
@@ -293,6 +338,22 @@ export function App() {
       </AppShell.Main>
 
       <GetAppModal opened={getOpen} onClose={() => setGetOpen(false)} />
+      <ScanModal
+        opened={scanOpen}
+        onClose={() => setScanOpen(false)}
+        onBookmark={
+          me
+            ? async (url, label) => {
+                const b = await client.addBookmark(url, label);
+                setBookmarks((bs) => [b, ...bs.filter((x) => x.id !== b.id)]);
+              }
+            : undefined
+        }
+        onMakeCode={(url) => {
+          setText(url);
+          scrollTop();
+        }}
+      />
 
       {me && (
         <ProfileModal
@@ -310,6 +371,7 @@ export function App() {
           onImport={async (data) => {
             const r = await client.importData(data);
             setCodes(await client.codes());
+            setBookmarks(await client.bookmarks());
             setSession({ kind: "signedIn", me: { ...me, profile: r.profile } });
             setStyle(r.profile.style);
             return r;
@@ -319,6 +381,7 @@ export function App() {
             setProfileOpen(false);
             setSession({ kind: "signedOut" });
             setCodes([]);
+            setBookmarks([]);
             setStyle(DEFAULT_STYLE);
           }}
         />

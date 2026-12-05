@@ -6,6 +6,7 @@ import { sharedList, sharedView } from "./data";
 import { handleMcp } from "./mcp";
 import type { Env } from "./env";
 import { clientIp, HttpError, newId, rateLimit, type Vars } from "./lib";
+import { bookmarks } from "./routes/bookmarks";
 import { codes } from "./routes/codes";
 import { me } from "./routes/me";
 
@@ -145,6 +146,7 @@ app.use("/api/*", async (c, next) => {
 
 app.route("/api/me", me);
 app.route("/api/codes", codes);
+app.route("/api/bookmarks", bookmarks);
 
 app.all("/api/*", () => {
   throw new HttpError(404, "Not found.");

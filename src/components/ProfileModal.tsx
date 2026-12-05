@@ -25,6 +25,7 @@ export function importSummary(r: ImportResult): string {
   if (r.duplicates) parts.push(`${plural(r.duplicates, "was", "were")} already here.`);
   if (r.invalid) parts.push(`Skipped ${plural(r.invalid, "entry that isn't", "entries that aren't")} a valid web address.`);
   if (r.overLimit) parts.push(`Skipped ${r.overLimit} over the limit of codes you can keep.`);
+  if (r.bookmarksAdded) parts.push(`Added ${plural(r.bookmarksAdded, "bookmark", "bookmarks")}.`);
   return parts.join(" ");
 }
 

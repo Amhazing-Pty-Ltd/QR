@@ -8,7 +8,7 @@ export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
 // C0 and C1 control characters, plus the Unicode bidi overrides that can make
 // a URL or label read differently from what it is ("Trojan Source").
-const CONTROL = /[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/;
+export const CONTROL = /[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/;
 
 /**
  * Normalise what a person typed into an http(s) URL, or explain why not.

@@ -41,6 +41,7 @@ The cheapest defence is not holding the data. Choices made for that reason:
 | Codes drawn in the browser | Addresses people only *make* codes for never reach us |
 | Your own logo stays on the device | No uploaded images to store, scan or leak. The file is redrawn on a canvas, so EXIF data such as a photo's location is dropped, and only PNG, JPEG and WebP are read (no SVG, which can carry script) |
 | Sharing is per code and off until switched on (share-by-default is a setting, also off) | Nothing becomes public by accident. A public handle is the owner's choice, and it shows nothing until they share a code |
+| The scanner decodes on the device and only a bookmarked address is sent | No camera frames, photos or scan history reach us. Wi-Fi passwords and other text read from a code stay on the phone. A bookmark holds a label, an address and a date, because carrying an address from the phone to another device is the point of it |
 | A restore only adds, and ignores ids, shares and the handle in the file | A crafted file can't reach another account or publish anything |
 | No redirect or link shortener | No open redirect, no click tracking, our domain is never inside someone else's code |
 | No analytics, no third-party scripts or fonts | No one else's code runs on the page, and no visitor data goes to anyone else |
@@ -48,7 +49,7 @@ The cheapest defence is not holding the data. Choices made for that reason:
 | Delete account removes everything in one step | Old accounts don't accumulate |
 
 What is left to protect: name, email address, display name, saved labels and
-addresses, colour preferences, which codes are shared (and under what handle), and live sessions.
+addresses, bookmarked addresses, colour preferences, which codes are shared (and under what handle), and live sessions.
 
 ## Step 2: model the threats
 
@@ -118,6 +119,9 @@ broken on purpose, the suite was run, and the failure was recorded:
 | MCP server: removed the Origin check | T20 failed: another site's page could drive the tool |
 | MCP tool: skipped URL validation | T20 failed three checks (a `javascript:` code was drawn) |
 | MCP: removed the rate limit | T20 failed (no 429 in 130 calls) |
+| Bookmarks: dropped the owner predicate from delete | T21 failed three checks (another account could delete a bookmark) |
+| Bookmarks: skipped URL validation | T21 failed (`javascript:` and the other unsafe addresses got through) |
+| Bookmarks: doubled the per-account cap | T21 failed (the 501st bookmark went in) |
 | Removed the `noindex` header the Worker adds to dev pages | T17 failed. The first version of T17 only read robots.txt and passed on the live dev site while crawlers were in fact allowed (see below) |
 
 The last row is the lesson in miniature. Cloudflare's managed robots.txt

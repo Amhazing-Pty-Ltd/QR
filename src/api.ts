@@ -1,5 +1,5 @@
 // One client for every /api call: same-origin, JSON, errors as ApiError.
-import type { AuthConfig, ImportResult, MePayload, Profile, SavedCode, SharedCodeView, SharedListView } from "../shared/types";
+import type { AuthConfig, Bookmark, ImportResult, MePayload, Profile, SavedCode, SharedCodeView, SharedListView } from "../shared/types";
 
 export class ApiError extends Error {
   constructor(
@@ -34,6 +34,9 @@ export const client = {
   unshareCode: (id: string) => api<SavedCode>(`/codes/${encodeURIComponent(id)}/share`, { method: "DELETE" }),
   sharedCode: (handle: string, name: string) => api<SharedCodeView>(`/share/${encodeURIComponent(handle)}/${encodeURIComponent(name)}`),
   sharedList: (handle: string) => api<SharedListView>(`/share/${encodeURIComponent(handle)}`),
+  bookmarks: () => api<Bookmark[]>("/bookmarks"),
+  addBookmark: (url: string, label: string) => api<Bookmark>("/bookmarks", { method: "POST", json: label ? { url, label } : { url } }),
+  deleteBookmark: (id: string) => api<{ ok: true }>(`/bookmarks/${encodeURIComponent(id)}`, { method: "DELETE" }),
   saveProfile: (patch: Partial<Profile>) => api<Profile>("/me/profile", { method: "PUT", json: patch }),
   importData: (data: unknown) => api<ImportResult>("/me/import", { method: "POST", json: data }),
   deleteAccount: () => api<{ ok: true }>("/me", { method: "DELETE", json: { confirm: "DELETE" } }),

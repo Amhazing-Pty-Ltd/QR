@@ -2,6 +2,8 @@
 // user can send has a ceiling: unbounded input is how a small app gets used
 // as free storage or knocked over.
 export const MAX_CODES_PER_USER = 200;
+/** Bookmarks from the scanner, per user. */
+export const MAX_BOOKMARKS_PER_USER = 500;
 export const MAX_URL_LENGTH = 2048;
 export const MAX_LABEL_LENGTH = 80;
 export const MAX_NAME_LENGTH = 60;

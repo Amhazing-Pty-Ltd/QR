@@ -67,6 +67,12 @@ ff, cut or bump versions unasked. No pull requests.
   public: Origin refused if foreign, the app's validation, body cap, rate
   limit, nothing stored. A tool that touches an account is phase 2 and needs
   OAuth and its own threat block first. Walkthrough: `docs/mcp/README.md`.
+- **The scanner never sends what it sees** (`src/scan.ts`,
+  `shared/scan.ts`, T21). Frames are decoded in the tab, the camera stops on
+  a result or on close, and a scan never opens anything by itself. Only an
+  address the owner bookmarks reaches the server, through `normaliseUrl`.
+  Wi-Fi passwords and other scanned text stay on the device.
+  `Permissions-Policy: camera=(self)`, and nothing wider.
 - **The service worker never caches `/api`** (`navigateFallbackDenylist` and
   no runtime caching). The e2e drive checks the cache.
 
@@ -78,7 +84,7 @@ cp .dev.vars.example .dev.vars          # once (the session hook does this)
 npm run db:local                        # migrations to local D1
 npm run build && npm run serve          # Worker + SPA on http://localhost:8787
 npm run lint && npm test                # tsc -b; vitest + voice gate
-npm run test:security                   # 140 checks, needs the server running
+npm run test:security                   # 154 checks, needs the server running
 node tests/security/run.mjs https://qr-dev.amhazing.com   # same suite, deployed (DB checks skip)
 npm run e2e                             # Playwright drive; screenshots in e2e/shots/
 ```
@@ -100,14 +106,14 @@ it).
 ## Migrations
 
 `migrations/` via `npx wrangler d1 migrations apply <db> --remote [--env production]`.
-Highest in the repo: **0004** (the number to claim from, not what remote has;
+Highest in the repo: **0005** (the number to claim from, not what remote has;
 `wrangler d1 migrations list <db> --remote` is the only authority). 0001 was
 written from `getAuthTables()` of better-auth 1.7.28 by
 `scripts/auth-schema.mjs`: regenerate and diff on any Better Auth upgrade.
 
 ## Hot shared files
 
-`worker/auth.ts`, `worker/index.ts`, `worker/mcp.ts`, `tests/security/run.mjs`, `migrations/`,
+`worker/auth.ts`, `worker/index.ts`, `worker/mcp.ts`, `worker/routes/`, `tests/security/run.mjs`, `migrations/`,
 `package.json`, `docs/changelog.md`. Devlog entries are fragments in
 `docs/devlog/`.
 
@@ -175,3 +181,12 @@ plain, no exclamation marks.
   doesn't exist yet. The deploy output lists the value as "Environment
   Variable (hidden)"; `wrangler secret list` confirms it is `secret_text`, so
   later deploys keep it.
+- **The e2e drive tests the camera with a fake one.** Chromium's
+  `--use-fake-device-for-media-stream --use-file-for-fake-video-capture=<y4m>`
+  plays a video of a QR code into `getUserMedia`. Launch it with
+  `channel: "chromium"`: the default headless shell answers every
+  `getUserMedia` with NotSupportedError, fake device or not. `e2e/images.mjs` writes
+  that Y4M and the test PNGs from scratch (no fixtures, no ffmpeg). A context
+  without the `camera` permission gets the "turned down" path. Headless
+  Chromium on Linux has no BarcodeDetector, so the drive exercises jsQR; add
+  `?reader=js` to force jsQR on a phone that has the built-in reader.

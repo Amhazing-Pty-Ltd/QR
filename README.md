@@ -22,6 +22,13 @@ open source under the GPL-3.0.
   switch sharing on per code, and it lives at `qr.amhazing.com/@handle/name`.
   `/@handle` lists your shared codes with a filter. Sharing is off unless you
   turn it on, for each code or as a setting for new codes.
+- Scan QR codes with the camera or from a photo. Nothing opens until you
+  choose: the address shows first, with the part that says who owns it in
+  bold, and warnings for the usual tricks (http, letters from another
+  alphabet, bare numbers, link shorteners). Wi-Fi codes show the network and
+  a copy-password button.
+- Bookmark a scanned address and it shows up on every device you sign in on:
+  scan on your phone, open it on your computer.
 - Filter your saved codes by label or address.
 - Download all your data as JSON, restore from that file later, or delete your
   account and everything in it.
@@ -34,9 +41,10 @@ open source under the GPL-3.0.
 ## Privacy
 
 QR keeps your name and email address (from Google), your display name, your
-saved codes and your colour choices. It does not keep a password, your Google
-tokens, your profile photo, your IP address, or any address you only make a
-code for without saving. There are no analytics and no third-party scripts.
+saved codes, the addresses you bookmark and your colour choices. It does not
+keep a password, your Google tokens, your profile photo, your IP address, any
+address you only make a code for without saving, or anything the scanner sees
+unless you bookmark it. Camera frames never leave your device. There are no analytics and no third-party scripts.
 Data is stored in Australia. The full statement is on the
 [privacy page](https://qr.amhazing.com/privacy).
 
@@ -79,7 +87,7 @@ after 24 hours. To try Google sign-in, add `GOOGLE_CLIENT_ID` and
 | `npm run lint` | Type check of the app, Worker and shared code |
 | `npm test` | Unit tests (validation, QR output scans back, config policy) and the prose check |
 | `npm run test:security` | The security suite against `npm run serve` |
-| `npm run e2e` | A real browser drives the built app, including offline and dark mode |
+| `npm run e2e` | A real browser drives the built app, including offline, dark mode, and the scanner through a fake camera |
 | `npm run audit:prod` | Known advisories in shipped dependencies |
 
 ## How it's built
@@ -87,7 +95,9 @@ after 24 hours. To try Google sign-in, add `GOOGLE_CLIENT_ID` and
 React 19 and Mantine 9 for the app, a Hono Worker on Cloudflare for `/api`,
 Better Auth for Google sign-in, Cloudflare D1 for storage, and
 `vite-plugin-pwa` for the service worker. QR codes come from
-`qrcode-generator`, which has no dependencies of its own.
+`qrcode-generator`, which has no dependencies of its own. The scanner uses the
+browser's own reader where there is one (Android Chrome) and `jsQR` elsewhere,
+loaded only when you open it.
 
 ## Licence
 

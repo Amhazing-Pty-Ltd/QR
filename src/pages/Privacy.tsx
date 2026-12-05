@@ -4,7 +4,7 @@ export function PrivacyPage() {
   return (
     <Stack maw={720} gap="sm">
       <Title order={1}>Privacy</Title>
-      <Text>QR is a small, open-source app made by Amhazing Pty Ltd. This page says what it keeps about you and why. Last updated 4 December 2026.</Text>
+      <Text>QR is a small, open-source app made by Amhazing Pty Ltd. This page says what it keeps about you and why. Last updated 5 December 2026.</Text>
 
       <Title order={2} size="h3" mt="md">
         Making a code keeps nothing
@@ -23,6 +23,7 @@ export function PrivacyPage() {
         <List.Item>a sign-in session, so you stay signed in for up to seven days;</List.Item>
         <List.Item>your profile: a display name, your default code and your preferred colours and size;</List.Item>
         <List.Item>the codes you save: a label and a web address for each;</List.Item>
+        <List.Item>the bookmarks you save from the scanner: a label, a web address and when you saved it;</List.Item>
         <List.Item>if you share codes: your public handle, which codes you share, their short names, and whether each shows your display name.</List.Item>
       </List>
       <Text>
@@ -32,6 +33,15 @@ export function PrivacyPage() {
       <Text>
         A saved web address can be private in itself (a document's sharing link, say). Treat saving one here like saving a bookmark: only save what
         you'd be happy for us to hold.
+      </Text>
+
+      <Title order={2} size="h3" mt="md">
+        Scanning a code
+      </Title>
+      <Text>
+        The scanner uses your camera only while the scan screen is open, and it reads codes on your device. No picture or video is sent to us or
+        anyone else. What a code says stays on your device too, unless you press Bookmark: then its web address is saved to your account so you can
+        open it on your other devices. Wi-Fi passwords and other text read from a code are never sent anywhere.
       </Text>
 
       <Title order={2} size="h3" mt="md">
@@ -57,8 +67,8 @@ export function PrivacyPage() {
         Your choices
       </Title>
       <List spacing={4}>
-        <List.Item>Download everything we hold from your profile at any time, and restore your codes and settings from that download later.</List.Item>
-        <List.Item>Delete your account from your profile. Everything goes straight away, including every saved code.</List.Item>
+        <List.Item>Download everything we hold from your profile at any time, and restore your codes, bookmarks and settings from that download later.</List.Item>
+        <List.Item>Delete your account from your profile. Everything goes straight away, including every saved code and bookmark.</List.Item>
         <List.Item>Demo accounts on our test site are deleted automatically within a day.</List.Item>
       </List>
 

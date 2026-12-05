@@ -4,15 +4,16 @@ Phase 1 gave Claude Code a tool that needs no account. Phase 2 lets Claude
 act on your QR account: save a code, list your codes, share one. This page
 is the design to agree before any code is written. Nothing here is live.
 
-## What Harry decides first
+## Decisions (Harry, 20261205)
 
-1. Which tools. The proposal below starts with three, two of which only
-   read. Sharing is the one that publishes something, so it could wait.
-2. Whether Claude may share without asking. The proposal says the share
-   tool always needs its own scope, granted separately.
-3. How long a grant lasts. Proposed: access tokens for one hour, refresh
-   tokens for 30 days, and every grant listed in your profile with a
-   button to revoke it.
+1. Which tools: list and save first. Sharing comes later.
+2. Sharing needs its own scope, granted separately, so Claude can't share
+   without asking.
+3. How long a grant lasts: access tokens for one hour, refresh tokens for 30
+   days, and every grant listed in your profile with a button to revoke it.
+
+Phase 2 is planned for v0.3, after the scanner and bookmarks, and may move
+to v0.4 so it doesn't hold the rest of the release up.
 
 ## The tools
 
@@ -55,7 +56,7 @@ Auth we already run. Check its version against ours and read its threat
 notes before choosing it. A hand-built version is the fallback, as it was
 for phase 1.
 
-## Threat block T21 (draft)
+## Threat block T22 (draft)
 
 | Threat | Control | Check |
 |---|---|---|
@@ -69,7 +70,7 @@ for phase 1.
 | Token theft from the database | Store only hashes of tokens and refresh tokens | Suite: no plain token in D1 |
 | Abuse | Per-account rate limit on the protected tools, plus the existing per-address one | Suite T16-style check |
 
-Every row gets a mutation proof, as T18 to T20 did.
+Every row gets a mutation proof, as T18 to T21 did. (T21 went to the scanner, which shipped first.)
 
 ## What stays the same
 
@@ -79,7 +80,7 @@ token alone. The public `make_qr_code` tool keeps working with no token.
 
 ## Order of work, once agreed
 
-1. Threat block T21 in `threat-model.md` and its suite block, failing.
+1. Threat block T22 in `threat-model.md` and its suite block, failing.
 2. Metadata and the OAuth endpoints, then the consent screen.
 3. `list_my_codes`, proved with Claude Code end to end.
 4. `save_code`, then `share_code` if agreed.
