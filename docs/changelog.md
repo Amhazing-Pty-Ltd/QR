@@ -4,6 +4,12 @@ All notable changes to QR. Format: [Keep a Changelog](https://keepachangelog.com
 
 ## [Unreleased]
 
+### Added
+
+- "Get" in the footer: a code for the app's own address
+  (always `https://qr.amhazing.com/`, never the dev site) with copy, share and
+  PNG, so you can hand the app to someone from your screen.
+
 ## [0.2.0] - 2026-12-05
 
 Sharing at memorable addresses, restore from a download, your own logo, and

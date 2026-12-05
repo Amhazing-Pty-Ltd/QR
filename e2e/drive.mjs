@@ -402,6 +402,17 @@ const input = (page) => page.getByRole("textbox", { name: "Web address", exact: 
 {
   const { ctx, page } = await session("phone", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await page.goto(BASE);
+  // "Get" in the footer: a code for the app itself, always the production address.
+  await page.getByRole("button", { name: "Get", exact: true }).click();
+  const getDialog = page.getByRole("dialog", { name: "Get QR by Amhazing" });
+  await getDialog.waitFor();
+  await getDialog.getByRole("img", { name: "QR code for https://qr.amhazing.com/", exact: true }).waitFor();
+  await page.waitForTimeout(400);
+  check((await scanPreview(page)) === "https://qr.amhazing.com/", "Get: the app's own code scans to the production address");
+  check(await getDialog.getByRole("button", { name: "Copy address", exact: true }).isVisible(), "Get: offers to copy the address");
+  await page.screenshot({ path: `${SHOTS}/18-get-app-phone.png` });
+  await page.keyboard.press("Escape");
+  await getDialog.waitFor({ state: "hidden" });
   await input(page).fill("example.com");
   await page.getByRole("img", { name: "QR code for https://example.com/", exact: true }).waitFor();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);

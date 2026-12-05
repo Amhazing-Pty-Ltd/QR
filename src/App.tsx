@@ -6,6 +6,7 @@ import { DEFAULT_STYLE } from "../shared/types";
 import { firstUrlIn } from "../shared/validate";
 import { ApiError, client } from "./api";
 import { Generator } from "./components/Generator";
+import { GetAppModal } from "./components/GetAppModal";
 import { ProfileModal } from "./components/ProfileModal";
 import { SavedCodes } from "./components/SavedCodes";
 import { PrivacyPage } from "./pages/Privacy";
@@ -56,6 +57,7 @@ export function App() {
   };
   const [style, setStyle] = useState<QrStyle>(DEFAULT_STYLE);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [getOpen, setGetOpen] = useState(false);
   const [error, setError] = useState<string | null>(new URLSearchParams(window.location.search).get("error") ? "Sign-in didn't complete. Please try again." : null);
   const [signingIn, setSigningIn] = useState(false);
 
@@ -267,6 +269,9 @@ export function App() {
 
           <Stack gap={2} mt="xl" mb="md" align="center">
             <Group gap="md" justify="center">
+              <Anchor component="button" type="button" size="sm" onClick={() => setGetOpen(true)}>
+                Get
+              </Anchor>
               <Anchor href="/privacy" size="sm">
                 Privacy
               </Anchor>
@@ -286,6 +291,8 @@ export function App() {
           </Stack>
         </Container>
       </AppShell.Main>
+
+      <GetAppModal opened={getOpen} onClose={() => setGetOpen(false)} />
 
       {me && (
         <ProfileModal
