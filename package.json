@@ -1,7 +1,7 @@
 {
   "name": "qr-amhazing",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "QR code generator PWA with Google sign-in, saved codes and a default code. Runs on Cloudflare Workers.",
   "license": "GPL-3.0-or-later",
   "type": "module",
