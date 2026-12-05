@@ -23,6 +23,9 @@ All notable changes to QR. Format: [Keep a Changelog](https://keepachangelog.com
 
 ### Changed
 
+- The installed app checks for a new version whenever it comes back to the
+  foreground and hourly while open, not only when loaded fresh, so a deploy
+  reaches a phone that keeps the app in the background.
 - `Permissions-Policy` allows the camera for this site's own pages
   (`camera=(self)`); it was off everywhere.
 - Security suite: new block T21 (scanner and bookmarks); T1, T3 and T14
